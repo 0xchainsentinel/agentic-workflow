@@ -11,6 +11,7 @@ import { SettingsPage } from './pages/Settings';
 import { TasksPage } from './pages/Tasks';
 import { ProjectSettingsPage } from './pages/ProjectSettings';
 import { LiveProvider } from './lib/live';
+import { ProjectClaudePage } from './relay/ProjectClaudePage';
 
 export const routes: RouteObject[] = [
   {
@@ -30,6 +31,7 @@ export const routes: RouteObject[] = [
           { path: 'tasks', element: <TasksPage /> },
           { path: 'decisions', element: <DecisionsPage /> },
           { path: 'settings', element: <ProjectSettingsPage /> },
+          { path: 'claude', element: <ProjectClaudePage /> },
         ],
       },
     ],
