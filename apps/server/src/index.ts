@@ -1,4 +1,4 @@
-import { loadConfig } from './config';
+import { loadEnv } from './config';
 import { openDatabase } from './db/database';
 import { Store } from './db/store';
 import { Bus } from './lib/bus';
@@ -8,7 +8,7 @@ import { createEngine } from './engine';
 import { seedDemo } from './seed';
 import { TelegramNotifier } from './services/telegram';
 
-const config = loadConfig();
+const config = loadEnv();
 const bus = new Bus();
 const store = new Store(openDatabase(config.dbPath), bus);
 store.cancelStaleRuns();
