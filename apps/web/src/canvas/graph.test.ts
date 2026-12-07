@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import { defaultSettings, type Agent, type ProjectDetail, type Task } from '@control-room/shared';
+import { buildGraph } from './graph';
+
+const now = new Date().toISOString();
+
+function agent(
+  id: string,
+  role: Agent['role'],
+  name: string,
+  status: Agent['status'] = 'idle',
+  currentTaskId: string | null = null,
+): Agent {
+  return { id, projectId: 'p', role, name, status, focus: '', currentTaskId, activity: '', statusSince: now };
+}
+
+function task(id: string, status: Task['status'], extra: Partial<Task> = {}): Task {
+  return {
+    id,
+    projectId: 'p',
+    milestoneId: null,
+    issueNumber: null,
+    title: id,
+    body: '',
+    acceptanceCriteria: [],
+    dependsOn: [],
+    status,
+    resumeStatus: null,
+    assigneeId: null,
+    branch: null,
+    prNumber: null,
+    prUrl: null,
+    reviewRounds: 0,
+    notes: [],
+    timeline: [],
+    createdAt: now,
+    updatedAt: now,
+    ...extra,
+  };
+}
+
+function detail(): ProjectDetail {
+  return {
+    project: {
+      id: 'p',
+      name: 'P',
+      brief: 'Build it',
+      repo: 'me/p',
+      baseBranch: 'main',
+      status: 'active',
+      running: true,
+      settings: defaultSettings(),
+      briefUpdatedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+    stats: {
+      agentsWorking: 1,
+      decisionsOpen: 1,
+      tasksTotal: 3,
+      tasksDone: 0,
+      shippedThisWeek: 0,
+      spendThisWeekUsd: 0,
+      currentMilestone: null,
+    },
+    agents: [
+      agent('a0', 'planner', 'Atlas'),
+      agent('a1', 'developer', 'Nova', 'working', 't1'),
+      agent('a2', 'developer', 'Rio', 'waiting', 't2'),
+      agent('a3', 'qa', 'Vera'),
+      agent('a4', 'reviewer', 'Sage'),
+    ],
+    milestones: [],
+    tasks: [
+      task('t1', 'coding', { issueNumber: 5 }),
+      task('t2', 'waiting'),
+      task('t3', 'qa', { prNumber: 9 }),
+    ],
+    decisions: [
+      {
+        id: 'd1',
+        projectId: 'p',
+        taskId: 't3',
+        agentId: null,
+        kind: 'merge',
+        from: 'Merge gate',
+        ref: 'PR #9',
+        title: 'Approve PR #9?',
+        context: 'Build config changed.',
+        options: [],
+        recommended: null,
+        status: 'open',
+        answer: null,
+        createdAt: now,
+        answeredAt: null,
+      },
+    ],
+    events: [],
+  };
+}
+
+describe('buildGraph', () => {
+  it('lays out the pipeline with one node per developer', () => {
+    const g = buildGraph(detail(), '/projects/p');
+    const ids = g.nodes.map((n) => n.id);
+    expect(ids).toEqual([
+      'brief',
+      'a0',
+      'model',
+      'github',
+      'a1',
+      'a2',
+      'a3',
+      'a4',
+      'merge',
+      'shipped',
+      'you',
+    ]);
+    expect(g.edges.find((e) => e.id === 'merge-you')?.variant).toBe('attention');
+  });
+
+  it('shows status badges', () => {
+    const g = buildGraph(detail(), '/projects/p');
+    const byId = Object.fromEntries(g.nodes.map((n) => [n.id, n]));
+    expect(byId.a1!.badge).toEqual({ kind: 'spinner' });
+    expect(byId.a2!.badge).toEqual({ kind: 'alert' });
+    expect(byId.a3!.badge).toEqual({ kind: 'count', n: 1, tone: 'review' });
+    expect(byId.merge!.badge).toEqual({ kind: 'alert' });
+    expect(byId.merge!.subtitle).toBe('PR #9 held');
+    expect(byId.you!.badge).toEqual({ kind: 'count', n: 1, tone: 'attention' });
+  });
+
+  it('gives each node a panel with one action', () => {
+    const g = buildGraph(detail(), '/projects/p');
+    expect(g.panels.a2!.action).toEqual({ label: 'Answer Rio', to: '/projects/p/decisions' });
+    expect(g.panels.a1!.action?.label).toBe('Open #5');
+    expect(g.panels.merge!.action?.to).toBe('/projects/p/decisions?d=d1');
+  });
+});
