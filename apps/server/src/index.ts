@@ -12,10 +12,6 @@ const config = loadConfig();
 const bus = new Bus();
 const store = new Store(openDatabase(config.dbPath), bus);
 store.cancelStaleRuns();
-if (config.DEMO_SEED === '1' && store.listProjects().length === 0) {
-  seedDemo(store);
-  console.log('Loaded the sample project (DEMO_SEED=1).');
-}
 
 const engine = createEngine(config, store);
 const telegram = new TelegramNotifier(store, bus, config, engine.hooks);
@@ -25,6 +21,11 @@ const ctx: AppContext = { config, store, bus, hooks: engine.hooks };
 const app = await buildApp(ctx, { serveWeb: true });
 await app.listen({ port: config.PORT, host: config.HOST });
 engine.start();
+// After start, so restart recovery doesn't reset the sample's "working" agents.
+if (config.DEMO_SEED === '1' && store.listProjects().length === 0) {
+  seedDemo(store);
+  console.log('Loaded the sample project (DEMO_SEED=1, paused).');
+}
 telegram.start();
 console.log(`Control Room on http://${config.HOST}:${config.PORT}  (data: ${config.dataDir})`);
 console.log(
