@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   ago,
@@ -10,6 +10,7 @@ import {
 } from '@control-room/shared';
 import { useProject } from '../layouts/ProjectLayout';
 import { PlanBanner } from '../components/PlanBanner';
+import { revealDetail } from '../components/split';
 import { CloseIcon, ExternalIcon, PlusIcon } from '../components/icons';
 import { api } from '../lib/api';
 import { useGitHubLinks } from '../lib/github';
@@ -33,6 +34,7 @@ export function TasksPage() {
   const { detail } = useProject();
   const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(false);
+  const detailRef = useRef<HTMLElement>(null);
   const { tasks, milestones, agents, project } = detail;
 
   const counts = useMemo(() => {
@@ -70,7 +72,7 @@ export function TasksPage() {
     <div className="split">
       <section className="list" aria-label="Tasks">
         {project.status !== 'active' && project.status !== 'done' && (
-          <div style={{ padding: 12 }}>
+          <div className="list-banner">
             <PlanBanner detail={detail} base={`/projects/${project.id}`} />
           </div>
         )}
@@ -109,7 +111,10 @@ export function TasksPage() {
                       type="button"
                       className="row"
                       aria-current={t.id === selected?.id}
-                      onClick={() => set('task', t.id)}
+                      onClick={() => {
+                        set('task', t.id);
+                        revealDetail(detailRef.current);
+                      }}
                     >
                       <span className="status-dot" style={{ background: toneColor(t.status) }} />
                       <span className="row-main">
@@ -129,8 +134,16 @@ export function TasksPage() {
           ))
         )}
       </section>
-      <section className="detail" aria-label="Task detail">
-        {selected ? <TaskDetail task={selected} /> : <div className="empty">Select a task.</div>}
+      <section className="detail" aria-label="Task detail" ref={detailRef}>
+        {selected ? (
+          <div className="detail-inner">
+            <TaskDetail task={selected} />
+          </div>
+        ) : (
+          <div className="empty">
+            {tasks.length === 0 ? 'Tasks appear here once there is a plan.' : 'Select a task.'}
+          </div>
+        )}
       </section>
       {adding && <AddTaskDialog onClose={() => setAdding(false)} onAdded={(t) => set('task', t.id)} />}
     </div>

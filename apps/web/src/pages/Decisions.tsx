@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ago, type Decision, type ProjectSummary } from '@control-room/shared';
 import { TopBar } from '../components/TopBar';
+import { revealDetail } from '../components/split';
 import { api } from '../lib/api';
 import { useResource } from '../lib/live';
 
@@ -18,6 +19,7 @@ export function DecisionsPage() {
   );
   const { data: projects = [] } = useResource<ProjectSummary[]>(projectId ? null : '/api/projects');
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const detailRef = useRef<HTMLElement>(null);
 
   const open = all.filter((d) => d.status === 'open');
   const answered = all.filter((d) => d.status !== 'open');
@@ -76,7 +78,10 @@ export function DecisionsPage() {
                     type="button"
                     className="row"
                     aria-current={d.id === selected?.id}
-                    onClick={() => set({ d: d.id })}
+                    onClick={() => {
+                      set({ d: d.id });
+                      revealDetail(detailRef.current);
+                    }}
                   >
                     <span
                       className="status-dot"
@@ -96,20 +101,22 @@ export function DecisionsPage() {
             </ul>
           )}
         </section>
-        <section className="detail" aria-label="Decision">
+        <section className="detail" aria-label="Decision" ref={detailRef}>
           {selected ? (
-            <DecisionDetail
-              key={selected.id}
-              decision={selected}
-              projectName={projectId ? '' : projectName(selected.projectId)}
-              note={notes[selected.id] ?? ''}
-              setNote={(v) => setNotes((n) => ({ ...n, [selected.id]: v }))}
-              onAnswered={async () => {
-                await reload();
-                const next = open.find((d) => d.id !== selected.id);
-                set({ d: next ? next.id : selected.id });
-              }}
-            />
+            <div className="detail-inner">
+              <DecisionDetail
+                key={selected.id}
+                decision={selected}
+                projectName={projectId ? '' : projectName(selected.projectId)}
+                note={notes[selected.id] ?? ''}
+                setNote={(v) => setNotes((n) => ({ ...n, [selected.id]: v }))}
+                onAnswered={async () => {
+                  await reload();
+                  const next = open.find((d) => d.id !== selected.id);
+                  set({ d: next ? next.id : selected.id });
+                }}
+              />
+            </div>
           ) : (
             <div className="empty">{view === 'open' ? 'You’re all caught up.' : 'Select a decision.'}</div>
           )}
@@ -175,8 +182,8 @@ function DecisionDetail({
       <h1>{d.title}</h1>
       {d.context && <p className="prose">{d.context}</p>}
       {d.taskId && (
-        <Link className="link" to={`${base}/tasks?task=${d.taskId}`}>
-          Open the task
+        <Link className="link link-sm" to={`${base}/tasks?task=${d.taskId}`}>
+          Open the task <span aria-hidden="true">→</span>
         </Link>
       )}
 
