@@ -19,3 +19,23 @@ export function repoName(repo: string): string {
   const parts = repo.split(/[\\/]+/).filter(Boolean);
   return parts.at(-1) ?? repo;
 }
+
+/** Why a folder can't be used as a project repository yet. */
+export type LocalRepoProblem =
+  'not_found' | 'not_a_directory' | 'not_a_repo' | 'no_commits' | 'nested' | 'no_branch';
+
+/** Problems `initGit: true` fixes (git init and/or an initial commit). */
+export const INIT_FIXES: readonly LocalRepoProblem[] = ['not_a_repo', 'no_commits', 'nested'];
+
+/** GET /api/local/check?path= */
+export type LocalRepoCheck =
+  { ok: true; repo: string; baseBranch: string } | { ok: false; code: LocalRepoProblem; error: string };
+
+/** GET /api/local/dirs?path= — folder names only, for the folder picker. */
+export interface LocalDirListing {
+  path: string;
+  parent: string | null;
+  home: string;
+  isGitRepo: boolean;
+  entries: { name: string; path: string; isGitRepo: boolean }[];
+}

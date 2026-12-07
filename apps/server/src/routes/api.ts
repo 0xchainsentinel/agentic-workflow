@@ -6,11 +6,12 @@ import {
   type ProjectDetail,
   type ProjectSummary,
   type Overview,
+  type LocalRepoCheck,
 } from '@control-room/shared';
 import type { AppContext } from '../context';
 import { ensureTeam } from '../services/team';
 import { answerDecision, DecisionError } from '../services/decisions';
-import { listDirs, prepareLocalRepo } from '../services/local-repo';
+import { checkLocalRepo, listDirs, LocalRepoError, prepareLocalRepo } from '../services/local-repo';
 
 const providerChoice = z.object({
   provider: z.enum(['claude', 'codex', 'mock']),
@@ -332,6 +333,21 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
       throw e;
     }
   });
+
+  // Whether a folder can be a project repository as it is (no changes made).
+  app.get<{ Querystring: { path?: string } }>(
+    '/api/local/check',
+    async (req, reply): Promise<LocalRepoCheck | void> => {
+      const input = req.query.path?.trim() ?? '';
+      if (!isLocalInput(input)) return reply.code(400).send({ error: 'Use an absolute path' });
+      try {
+        return { ok: true, ...(await checkLocalRepo(input)) };
+      } catch (e) {
+        if (e instanceof LocalRepoError) return { ok: false, code: e.code, error: e.message };
+        throw e;
+      }
+    },
+  );
 
   /* ---------- settings ---------- */
 

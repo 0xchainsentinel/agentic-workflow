@@ -38,12 +38,31 @@ async function setup() {
 }
 
 describe('API: local folder projects', () => {
-  it('creates a project from a local repository and defaults to its checked-out branch', async () => {
+  it('creates a project from a local repository; base defaults to main, else the checked-out branch', async () => {
     const { create } = await setup();
     const dir = await repoWithCommit('trunk');
     const res = await create({ repo: dir + '/' });
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ repo: dir, baseBranch: 'trunk' });
+
+    const withMain = await repoWithCommit('main');
+    await git(['checkout', '--quiet', '-b', 'feature'], withMain);
+    expect((await create({ repo: withMain })).json()).toMatchObject({ baseBranch: 'main' });
+    expect((await create({ repo: withMain, baseBranch: 'feature' })).json()).toMatchObject({
+      baseBranch: 'feature',
+    });
+  });
+
+  it('checks a folder without changing it', async () => {
+    const { app } = await setup();
+    const check = async (p: string) =>
+      (await app.inject(`/api/local/check?path=${encodeURIComponent(p)}`)).json();
+    const repo = await repoWithCommit();
+    expect(await check(repo)).toEqual({ ok: true, repo, baseBranch: 'main' });
+    const plain = tmp();
+    expect(await check(plain)).toMatchObject({ ok: false, code: 'not_a_repo' });
+    expect(fs.readdirSync(plain)).toEqual([]);
+    expect((await app.inject('/api/local/check?path=rel')).statusCode).toBe(400);
   });
 
   it('still accepts owner/name with main as the default base', async () => {
