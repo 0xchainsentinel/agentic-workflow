@@ -1,7 +1,17 @@
 import { NavLink } from 'react-router';
 import { BellIcon, FolderIcon, GearIcon, Logo, PlusIcon } from './icons';
+import { TerminalIcon } from './terminal/icons';
+import { TERMINAL_DRAWER_ID } from './terminal/TerminalDrawer';
 
-export function Rail({ decisionsWaiting }: { decisionsWaiting: number }) {
+export function Rail({
+  decisionsWaiting,
+  terminalOpen = false,
+  onToggleTerminal,
+}: {
+  decisionsWaiting: number;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
+}) {
   const cls = ({ isActive }: { isActive: boolean }) => (isActive ? 'active' : undefined);
   return (
     <nav className="rail" aria-label="App">
@@ -22,6 +32,20 @@ export function Rail({ decisionsWaiting }: { decisionsWaiting: number }) {
         <BellIcon />
         {decisionsWaiting > 0 && <span className="dot" />}
       </NavLink>
+      {onToggleTerminal && (
+        <button
+          type="button"
+          className={`rail-terminal${terminalOpen ? ' active' : ''}`}
+          aria-label="Terminal"
+          aria-expanded={terminalOpen}
+          aria-controls={terminalOpen ? TERMINAL_DRAWER_ID : undefined}
+          aria-keyshortcuts="Control+`"
+          title="Terminal (Ctrl+`)"
+          onClick={onToggleTerminal}
+        >
+          <TerminalIcon />
+        </button>
+      )}
       <span className="spacer" />
       <NavLink to="/settings" className={cls} aria-label="Settings">
         <GearIcon />
