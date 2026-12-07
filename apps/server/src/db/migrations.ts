@@ -1,0 +1,117 @@
+/** Append-only list of migrations; index + 1 is stored in PRAGMA user_version. */
+export const migrations: string[] = [
+  `
+  CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    brief TEXT NOT NULL DEFAULT '',
+    repo TEXT NOT NULL DEFAULT '',
+    base_branch TEXT NOT NULL DEFAULT 'main',
+    status TEXT NOT NULL DEFAULT 'draft',
+    running INTEGER NOT NULL DEFAULT 0,
+    settings TEXT NOT NULL,
+    brief_updated_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE agents (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'idle',
+    focus TEXT NOT NULL DEFAULT '',
+    current_task_id TEXT,
+    activity TEXT NOT NULL DEFAULT '',
+    status_since TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX agents_project ON agents(project_id);
+
+  CREATE TABLE milestones (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    position INTEGER NOT NULL
+  );
+  CREATE INDEX milestones_project ON milestones(project_id);
+
+  CREATE TABLE tasks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    milestone_id TEXT REFERENCES milestones(id) ON DELETE SET NULL,
+    issue_number INTEGER,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    acceptance_criteria TEXT NOT NULL DEFAULT '[]',
+    depends_on TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'draft',
+    resume_status TEXT,
+    assignee_id TEXT,
+    branch TEXT,
+    pr_number INTEGER,
+    pr_url TEXT,
+    review_rounds INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '[]',
+    timeline TEXT NOT NULL DEFAULT '[]',
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX tasks_project ON tasks(project_id, status);
+
+  CREATE TABLE decisions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    task_id TEXT,
+    agent_id TEXT,
+    kind TEXT NOT NULL,
+    from_label TEXT NOT NULL,
+    ref TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    context TEXT NOT NULL DEFAULT '',
+    options TEXT NOT NULL,
+    recommended INTEGER,
+    status TEXT NOT NULL DEFAULT 'open',
+    answer TEXT,
+    created_at TEXT NOT NULL,
+    answered_at TEXT
+  );
+  CREATE INDEX decisions_project ON decisions(project_id, status);
+
+  CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL,
+    task_id TEXT,
+    role TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+  CREATE INDEX runs_project ON runs(project_id, started_at);
+
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT,
+    agent_id TEXT,
+    task_id TEXT,
+    type TEXT NOT NULL,
+    message TEXT NOT NULL,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX events_project ON events(project_id, id);
+
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+];

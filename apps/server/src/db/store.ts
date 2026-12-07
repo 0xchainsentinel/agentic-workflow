@@ -1,0 +1,684 @@
+import {
+  defaultSettings,
+  startOfWeek,
+  type Agent,
+  type AgentRole,
+  type AppEvent,
+  type AppSettings,
+  type Decision,
+  type Milestone,
+  type Project,
+  type ProjectSettings,
+  type ProjectSettingsPatch,
+  type ProjectStats,
+  type Run,
+  type Task,
+  type TaskStage,
+} from '@control-room/shared';
+import type { Bus } from '../lib/bus';
+import { newId, nowIso } from '../lib/ids';
+import type { DB } from './database';
+
+type Row = Record<string, unknown>;
+
+const json = <T>(v: unknown, fallback: T): T => {
+  if (typeof v !== 'string' || v === '') return fallback;
+  try {
+    return JSON.parse(v) as T;
+  } catch {
+    return fallback;
+  }
+};
+
+/** Deep-merges stored settings over defaults so new settings keys get sane values. */
+function mergeSettings(stored: ProjectSettingsPatch): ProjectSettings {
+  const d = defaultSettings();
+  return {
+    ...d,
+    ...stored,
+    mergeRules: { ...d.mergeRules, ...(stored.mergeRules ?? {}) },
+    providers: { ...d.providers, ...(stored.providers ?? {}) },
+  };
+}
+
+const toProject = (r: Row): Project => ({
+  id: r.id as string,
+  name: r.name as string,
+  brief: r.brief as string,
+  repo: r.repo as string,
+  baseBranch: r.base_branch as string,
+  status: r.status as Project['status'],
+  running: r.running === 1,
+  settings: mergeSettings(json(r.settings, {})),
+  briefUpdatedAt: r.brief_updated_at as string,
+  createdAt: r.created_at as string,
+  updatedAt: r.updated_at as string,
+});
+
+const toAgent = (r: Row): Agent => ({
+  id: r.id as string,
+  projectId: r.project_id as string,
+  role: r.role as AgentRole,
+  name: r.name as string,
+  status: r.status as Agent['status'],
+  focus: r.focus as string,
+  currentTaskId: (r.current_task_id as string | null) ?? null,
+  activity: r.activity as string,
+  statusSince: r.status_since as string,
+});
+
+const toMilestone = (r: Row): Milestone => ({
+  id: r.id as string,
+  projectId: r.project_id as string,
+  title: r.title as string,
+  position: r.position as number,
+});
+
+const toTask = (r: Row): Task => ({
+  id: r.id as string,
+  projectId: r.project_id as string,
+  milestoneId: (r.milestone_id as string | null) ?? null,
+  issueNumber: (r.issue_number as number | null) ?? null,
+  title: r.title as string,
+  body: r.body as string,
+  acceptanceCriteria: json(r.acceptance_criteria, []),
+  dependsOn: json(r.depends_on, []),
+  status: r.status as Task['status'],
+  resumeStatus: (r.resume_status as Task['status'] | null) ?? null,
+  assigneeId: (r.assignee_id as string | null) ?? null,
+  branch: (r.branch as string | null) ?? null,
+  prNumber: (r.pr_number as number | null) ?? null,
+  prUrl: (r.pr_url as string | null) ?? null,
+  reviewRounds: r.review_rounds as number,
+  notes: json(r.notes, []),
+  timeline: json(r.timeline, []),
+  createdAt: r.created_at as string,
+  updatedAt: r.updated_at as string,
+});
+
+const toDecision = (r: Row): Decision => ({
+  id: r.id as string,
+  projectId: r.project_id as string,
+  taskId: (r.task_id as string | null) ?? null,
+  agentId: (r.agent_id as string | null) ?? null,
+  kind: r.kind as Decision['kind'],
+  from: r.from_label as string,
+  ref: r.ref as string,
+  title: r.title as string,
+  context: r.context as string,
+  options: json(r.options, []),
+  recommended: (r.recommended as number | null) ?? null,
+  status: r.status as Decision['status'],
+  answer: json(r.answer, null),
+  createdAt: r.created_at as string,
+  answeredAt: (r.answered_at as string | null) ?? null,
+});
+
+const toRun = (r: Row): Run => ({
+  id: r.id as string,
+  projectId: r.project_id as string,
+  agentId: r.agent_id as string,
+  taskId: (r.task_id as string | null) ?? null,
+  role: r.role as AgentRole,
+  provider: r.provider as Run['provider'],
+  model: r.model as string,
+  status: r.status as Run['status'],
+  costUsd: r.cost_usd as number,
+  inputTokens: r.input_tokens as number,
+  outputTokens: r.output_tokens as number,
+  summary: r.summary as string,
+  startedAt: r.started_at as string,
+  endedAt: (r.ended_at as string | null) ?? null,
+});
+
+const toEvent = (r: Row): AppEvent => ({
+  id: r.id as number,
+  projectId: (r.project_id as string | null) ?? null,
+  agentId: (r.agent_id as string | null) ?? null,
+  taskId: (r.task_id as string | null) ?? null,
+  type: r.type as string,
+  message: r.message as string,
+  at: r.at as string,
+});
+
+export interface NewTask {
+  projectId: string;
+  milestoneId?: string | null;
+  title: string;
+  body?: string;
+  acceptanceCriteria?: string[];
+  dependsOn?: string[];
+  status?: Task['status'];
+  position?: number;
+}
+
+export type TaskPatch = Partial<Omit<Task, 'id' | 'projectId' | 'createdAt' | 'updatedAt' | 'timeline'>>;
+
+/** All SQLite access goes through here. Every write that matters to the UI also logs an event. */
+export class Store {
+  constructor(
+    readonly db: DB,
+    private bus?: Bus,
+  ) {}
+
+  tx<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
+  /* ---------------- projects ---------------- */
+
+  createProject(input: {
+    name: string;
+    brief: string;
+    repo: string;
+    baseBranch?: string;
+    settings?: ProjectSettingsPatch;
+  }): Project {
+    const id = newId('prj');
+    const now = nowIso();
+    const settings = mergeSettings(input.settings ?? {});
+    this.db
+      .prepare(
+        `INSERT INTO projects (id, name, brief, repo, base_branch, status, running, settings, brief_updated_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'draft', 0, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.name,
+        input.brief,
+        input.repo,
+        input.baseBranch ?? 'main',
+        JSON.stringify(settings),
+        now,
+        now,
+        now,
+      );
+    this.addEvent({ projectId: id, type: 'project.created', message: `Project created: ${input.name}` });
+    return this.getProject(id)!;
+  }
+
+  getProject(id: string): Project | null {
+    const r = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Row | undefined;
+    return r ? toProject(r) : null;
+  }
+
+  listProjects(): Project[] {
+    return (this.db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all() as Row[]).map(toProject);
+  }
+
+  updateProject(
+    id: string,
+    patch: Partial<Pick<Project, 'name' | 'brief' | 'repo' | 'baseBranch' | 'status' | 'running'>> & {
+      settings?: ProjectSettingsPatch;
+    },
+  ): Project {
+    const p = this.getProject(id);
+    if (!p) throw new Error(`Project ${id} not found`);
+    const now = nowIso();
+    const settings = patch.settings
+      ? mergeSettings({
+          ...p.settings,
+          ...patch.settings,
+          mergeRules: { ...p.settings.mergeRules, ...(patch.settings.mergeRules ?? {}) },
+          providers: { ...p.settings.providers, ...(patch.settings.providers ?? {}) },
+        })
+      : p.settings;
+    const next = { ...p, ...patch, settings };
+    this.db
+      .prepare(
+        `UPDATE projects SET name=?, brief=?, repo=?, base_branch=?, status=?, running=?, settings=?,
+         brief_updated_at=?, updated_at=? WHERE id=?`,
+      )
+      .run(
+        next.name,
+        next.brief,
+        next.repo,
+        next.baseBranch,
+        next.status,
+        next.running ? 1 : 0,
+        JSON.stringify(next.settings),
+        patch.brief !== undefined && patch.brief !== p.brief ? now : p.briefUpdatedAt,
+        now,
+        id,
+      );
+    return this.getProject(id)!;
+  }
+
+  deleteProject(id: string): void {
+    this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM events WHERE project_id = ?').run(id);
+  }
+
+  /* ---------------- agents ---------------- */
+
+  createAgent(input: {
+    projectId: string;
+    role: AgentRole;
+    name: string;
+    focus?: string;
+    position?: number;
+  }): Agent {
+    const id = newId('agt');
+    this.db
+      .prepare(
+        `INSERT INTO agents (id, project_id, role, name, status, focus, activity, status_since, position)
+         VALUES (?, ?, ?, ?, 'idle', ?, '', ?, ?)`,
+      )
+      .run(id, input.projectId, input.role, input.name, input.focus ?? '', nowIso(), input.position ?? 0);
+    return this.getAgent(id)!;
+  }
+
+  getAgent(id: string): Agent | null {
+    const r = this.db.prepare('SELECT * FROM agents WHERE id = ?').get(id) as Row | undefined;
+    return r ? toAgent(r) : null;
+  }
+
+  listAgents(projectId: string): Agent[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT * FROM agents WHERE project_id = ? ORDER BY
+           CASE role WHEN 'planner' THEN 0 WHEN 'developer' THEN 1 WHEN 'qa' THEN 2 ELSE 3 END, position`,
+        )
+        .all(projectId) as Row[]
+    ).map(toAgent);
+  }
+
+  updateAgent(
+    id: string,
+    patch: Partial<Pick<Agent, 'status' | 'focus' | 'currentTaskId' | 'activity' | 'name'>>,
+  ): Agent {
+    const a = this.getAgent(id);
+    if (!a) throw new Error(`Agent ${id} not found`);
+    const next = { ...a, ...patch };
+    const since = patch.status !== undefined && patch.status !== a.status ? nowIso() : a.statusSince;
+    this.db
+      .prepare(
+        'UPDATE agents SET name=?, status=?, focus=?, current_task_id=?, activity=?, status_since=? WHERE id=?',
+      )
+      .run(next.name, next.status, next.focus, next.currentTaskId, next.activity, since, id);
+    return this.getAgent(id)!;
+  }
+
+  deleteAgent(id: string): void {
+    this.db.prepare('DELETE FROM agents WHERE id = ?').run(id);
+  }
+
+  /* ---------------- milestones ---------------- */
+
+  createMilestone(projectId: string, title: string, position: number): Milestone {
+    const id = newId('ms');
+    this.db
+      .prepare('INSERT INTO milestones (id, project_id, title, position) VALUES (?, ?, ?, ?)')
+      .run(id, projectId, title, position);
+    return { id, projectId, title, position };
+  }
+
+  listMilestones(projectId: string): Milestone[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM milestones WHERE project_id = ? ORDER BY position')
+        .all(projectId) as Row[]
+    ).map(toMilestone);
+  }
+
+  /** Removes a draft plan (milestones + draft tasks) so the planner can regenerate it. */
+  clearDraftPlan(projectId: string): void {
+    this.tx(() => {
+      this.db.prepare(`DELETE FROM tasks WHERE project_id = ? AND status = 'draft'`).run(projectId);
+      this.db
+        .prepare(
+          `DELETE FROM milestones WHERE project_id = ? AND id NOT IN
+           (SELECT milestone_id FROM tasks WHERE project_id = ? AND milestone_id IS NOT NULL)`,
+        )
+        .run(projectId, projectId);
+    });
+  }
+
+  /* ---------------- tasks ---------------- */
+
+  createTask(input: NewTask): Task {
+    const id = newId('tsk');
+    const now = nowIso();
+    const position =
+      input.position ??
+      (
+        this.db
+          .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM tasks WHERE project_id = ?')
+          .get(input.projectId) as { p: number }
+      ).p;
+    this.db
+      .prepare(
+        `INSERT INTO tasks (id, project_id, milestone_id, title, body, acceptance_criteria, depends_on, status,
+         timeline, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.projectId,
+        input.milestoneId ?? null,
+        input.title,
+        input.body ?? '',
+        JSON.stringify(input.acceptanceCriteria ?? []),
+        JSON.stringify(input.dependsOn ?? []),
+        input.status ?? 'draft',
+        JSON.stringify([{ stage: 'Planned', at: now, note: 'Planned' }]),
+        position,
+        now,
+        now,
+      );
+    return this.getTask(id)!;
+  }
+
+  getTask(id: string): Task | null {
+    const r = this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Row | undefined;
+    return r ? toTask(r) : null;
+  }
+
+  listTasks(projectId: string): Task[] {
+    return (
+      this.db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY position').all(projectId) as Row[]
+    ).map(toTask);
+  }
+
+  updateTask(id: string, patch: TaskPatch): Task {
+    const t = this.getTask(id);
+    if (!t) throw new Error(`Task ${id} not found`);
+    const n = { ...t, ...patch };
+    this.db
+      .prepare(
+        `UPDATE tasks SET milestone_id=?, issue_number=?, title=?, body=?, acceptance_criteria=?, depends_on=?,
+         status=?, resume_status=?, assignee_id=?, branch=?, pr_number=?, pr_url=?, review_rounds=?, notes=?,
+         updated_at=? WHERE id=?`,
+      )
+      .run(
+        n.milestoneId,
+        n.issueNumber,
+        n.title,
+        n.body,
+        JSON.stringify(n.acceptanceCriteria),
+        JSON.stringify(n.dependsOn),
+        n.status,
+        n.resumeStatus,
+        n.assigneeId,
+        n.branch,
+        n.prNumber,
+        n.prUrl,
+        n.reviewRounds,
+        JSON.stringify(n.notes),
+        nowIso(),
+        id,
+      );
+    return this.getTask(id)!;
+  }
+
+  /** Records progress on the task timeline; a later entry for the same stage replaces the earlier one. */
+  addTimeline(id: string, stage: TaskStage, note: string): Task {
+    const t = this.getTask(id);
+    if (!t) throw new Error(`Task ${id} not found`);
+    const timeline = [...t.timeline.filter((e) => e.stage !== stage), { stage, at: nowIso(), note }];
+    this.db
+      .prepare('UPDATE tasks SET timeline=?, updated_at=? WHERE id=?')
+      .run(JSON.stringify(timeline), nowIso(), id);
+    return this.getTask(id)!;
+  }
+
+  /** Clears stages after `stage` (e.g. when a PR goes back to coding). */
+  resetTimelineAfter(id: string, stage: TaskStage): Task {
+    const order: TaskStage[] = ['Planned', 'Coding', 'QA tests', 'Review', 'Merged'];
+    const t = this.getTask(id)!;
+    const keep = t.timeline.filter((e) => order.indexOf(e.stage) <= order.indexOf(stage));
+    this.db.prepare('UPDATE tasks SET timeline=? WHERE id=?').run(JSON.stringify(keep), id);
+    return this.getTask(id)!;
+  }
+
+  /* ---------------- decisions ---------------- */
+
+  createDecision(input: Omit<Decision, 'id' | 'status' | 'answer' | 'createdAt' | 'answeredAt'>): Decision {
+    const id = newId('dec');
+    this.db
+      .prepare(
+        `INSERT INTO decisions (id, project_id, task_id, agent_id, kind, from_label, ref, title, context, options,
+         recommended, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+      )
+      .run(
+        id,
+        input.projectId,
+        input.taskId,
+        input.agentId,
+        input.kind,
+        input.from,
+        input.ref,
+        input.title,
+        input.context,
+        JSON.stringify(input.options),
+        input.recommended,
+        nowIso(),
+      );
+    const d = this.getDecision(id)!;
+    this.addEvent({
+      projectId: d.projectId,
+      agentId: d.agentId,
+      taskId: d.taskId,
+      type: 'decision.created',
+      message: `${d.from} asks: ${d.title}`,
+    });
+    return d;
+  }
+
+  getDecision(id: string): Decision | null {
+    const r = this.db.prepare('SELECT * FROM decisions WHERE id = ?').get(id) as Row | undefined;
+    return r ? toDecision(r) : null;
+  }
+
+  listDecisions(filter: { projectId?: string; status?: Decision['status'] } = {}): Decision[] {
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (filter.projectId) {
+      where.push('project_id = ?');
+      args.push(filter.projectId);
+    }
+    if (filter.status) {
+      where.push('status = ?');
+      args.push(filter.status);
+    }
+    const sql = `SELECT * FROM decisions ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, created_at DESC`;
+    return (this.db.prepare(sql).all(...args) as Row[]).map(toDecision);
+  }
+
+  answerDecision(id: string, optionIndex: number, note: string): Decision {
+    this.db
+      .prepare(`UPDATE decisions SET status='answered', answer=?, answered_at=? WHERE id=? AND status='open'`)
+      .run(JSON.stringify({ optionIndex, note }), nowIso(), id);
+    return this.getDecision(id)!;
+  }
+
+  cancelDecision(id: string): void {
+    this.db
+      .prepare(`UPDATE decisions SET status='cancelled', answered_at=? WHERE id=? AND status='open'`)
+      .run(nowIso(), id);
+  }
+
+  /* ---------------- runs & costs ---------------- */
+
+  startRun(input: Pick<Run, 'projectId' | 'agentId' | 'taskId' | 'role' | 'provider' | 'model'>): Run {
+    const id = newId('run');
+    this.db
+      .prepare(
+        `INSERT INTO runs (id, project_id, agent_id, task_id, role, provider, model, status, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?)`,
+      )
+      .run(
+        id,
+        input.projectId,
+        input.agentId,
+        input.taskId,
+        input.role,
+        input.provider,
+        input.model,
+        nowIso(),
+      );
+    return this.getRun(id)!;
+  }
+
+  finishRun(
+    id: string,
+    result: Pick<Run, 'status' | 'costUsd' | 'inputTokens' | 'outputTokens' | 'summary'>,
+  ): Run {
+    this.db
+      .prepare(
+        `UPDATE runs SET status=?, cost_usd=?, input_tokens=?, output_tokens=?, summary=?, ended_at=? WHERE id=?`,
+      )
+      .run(
+        result.status,
+        result.costUsd,
+        result.inputTokens,
+        result.outputTokens,
+        result.summary.slice(0, 4000),
+        nowIso(),
+        id,
+      );
+    return this.getRun(id)!;
+  }
+
+  getRun(id: string): Run | null {
+    const r = this.db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as Row | undefined;
+    return r ? toRun(r) : null;
+  }
+
+  listRuns(projectId: string, limit = 100): Run[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM runs WHERE project_id = ? ORDER BY started_at DESC LIMIT ?')
+        .all(projectId, limit) as Row[]
+    ).map(toRun);
+  }
+
+  /** Marks runs left `running` by a crash/restart as cancelled. */
+  cancelStaleRuns(): number {
+    return this.db
+      .prepare(`UPDATE runs SET status='cancelled', ended_at=? WHERE status='running'`)
+      .run(nowIso()).changes;
+  }
+
+  spendSince(sinceIso: string, projectId?: string): number {
+    const r = (
+      projectId
+        ? this.db
+            .prepare(
+              'SELECT COALESCE(SUM(cost_usd), 0) AS s FROM runs WHERE project_id = ? AND started_at >= ?',
+            )
+            .get(projectId, sinceIso)
+        : this.db
+            .prepare('SELECT COALESCE(SUM(cost_usd), 0) AS s FROM runs WHERE started_at >= ?')
+            .get(sinceIso)
+    ) as { s: number };
+    return Math.round(r.s * 100) / 100;
+  }
+
+  /* ---------------- events ---------------- */
+
+  addEvent(input: {
+    projectId?: string | null;
+    agentId?: string | null;
+    taskId?: string | null;
+    type: string;
+    message: string;
+  }): AppEvent {
+    const at = nowIso();
+    const info = this.db
+      .prepare(
+        'INSERT INTO events (project_id, agent_id, task_id, type, message, at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        input.projectId ?? null,
+        input.agentId ?? null,
+        input.taskId ?? null,
+        input.type,
+        input.message,
+        at,
+      );
+    const event: AppEvent = {
+      id: Number(info.lastInsertRowid),
+      projectId: input.projectId ?? null,
+      agentId: input.agentId ?? null,
+      taskId: input.taskId ?? null,
+      type: input.type,
+      message: input.message,
+      at,
+    };
+    this.bus?.publish(event);
+    return event;
+  }
+
+  listEvents(projectId: string, limit = 200): AppEvent[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM events WHERE project_id = ? ORDER BY id DESC LIMIT ?')
+        .all(projectId, limit) as Row[]
+    ).map(toEvent);
+  }
+
+  /* ---------------- settings ---------------- */
+
+  getSettings(): AppSettings {
+    const rows = this.db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    return {
+      telegramBotToken: map.telegramBotToken ?? '',
+      telegramChatId: map.telegramChatId ?? '',
+      appUrl: map.appUrl ?? '',
+    };
+  }
+
+  putSettings(patch: Partial<AppSettings>): AppSettings {
+    const stmt = this.db.prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    );
+    this.tx(() => {
+      for (const [k, v] of Object.entries(patch)) if (typeof v === 'string') stmt.run(k, v);
+    });
+    return this.getSettings();
+  }
+
+  /* ---------------- stats ---------------- */
+
+  projectStats(projectId: string, now: Date = new Date()): ProjectStats {
+    const tasks = this.listTasks(projectId).filter((t) => t.status !== 'cancelled' && t.status !== 'draft');
+    const agents = this.listAgents(projectId);
+    const week = startOfWeek(now).toISOString();
+    const decisionsOpen = (
+      this.db
+        .prepare(`SELECT COUNT(*) AS c FROM decisions WHERE project_id = ? AND status = 'open'`)
+        .get(projectId) as { c: number }
+    ).c;
+    const shippedThisWeek = tasks.filter(
+      (t) => t.status === 'done' && t.timeline.some((e) => e.stage === 'Merged' && e.at >= week),
+    ).length;
+
+    const milestones = this.listMilestones(projectId);
+    let currentMilestone: ProjectStats['currentMilestone'] = null;
+    for (const m of milestones) {
+      const mt = tasks.filter((t) => t.milestoneId === m.id);
+      if (mt.length === 0) continue;
+      const done = mt.filter((t) => t.status === 'done').length;
+      currentMilestone = {
+        title: m.title,
+        position: m.position + 1,
+        total: milestones.length,
+        percent: Math.round((done / mt.length) * 100),
+      };
+      if (done < mt.length) break;
+    }
+
+    return {
+      agentsWorking: agents.filter((a) => a.status === 'working').length,
+      decisionsOpen,
+      tasksTotal: tasks.length,
+      tasksDone: tasks.filter((t) => t.status === 'done').length,
+      shippedThisWeek,
+      spendThisWeekUsd: this.spendSince(week, projectId),
+      currentMilestone,
+    };
+  }
+}
