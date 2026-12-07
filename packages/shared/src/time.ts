@@ -23,3 +23,9 @@ export function duration(fromIso: string, toIso: string): string {
   const r = m % 60;
   return r ? `${h} h ${r} min` : `${h} h`;
 }
+
+/** "just now" or "4 min ago" */
+export function ago(fromIso: string, now: Date = new Date()): string {
+  const a = shortAge(fromIso, now);
+  return a === 'now' ? 'just now' : `${a} ago`;
+}

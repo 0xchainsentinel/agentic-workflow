@@ -607,3 +607,318 @@ select {
     border-right: 0;
   }
 }
+
+/* ---------- Canvas (React Flow) ---------- */
+.canvas-wrap {
+  flex: 1;
+  min-height: 560px;
+  position: relative;
+}
+
+.canvas-wrap .react-flow {
+  --xy-background-color: var(--canvas);
+  background: var(--canvas);
+}
+
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--node);
+  border: 1.5px solid var(--edge);
+  min-width: 0;
+  min-height: 0;
+}
+
+.react-flow__edge-path {
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+
+.react-flow__edge.attention .react-flow__edge-path {
+  stroke: var(--attention);
+  stroke-dasharray: 6 5;
+}
+
+.react-flow__edge.sub .react-flow__edge-path {
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+
+.react-flow__edge-textbg {
+  fill: var(--canvas);
+}
+
+.react-flow__edge-text {
+  fill: var(--text-faint);
+  font-size: 11px;
+}
+
+.react-flow__edge.attention .react-flow__edge-text {
+  fill: var(--attention-fg);
+}
+
+.react-flow__node {
+  cursor: default;
+}
+
+.fnode {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.fnode-box {
+  position: relative;
+  background: var(--node);
+  border: 1.5px solid var(--node-border);
+  border-radius: 10px;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.fnode-box:hover {
+  background: var(--node-hover);
+}
+
+.fnode-trigger .fnode-box {
+  width: 80px;
+  height: 80px;
+  border-radius: 40px 10px 10px 40px;
+}
+
+.fnode-agent .fnode-box {
+  width: 190px;
+  height: 72px;
+  justify-content: flex-start;
+  padding: 0 16px;
+}
+
+.fnode-step .fnode-box {
+  width: 88px;
+  height: 88px;
+}
+
+.fnode-person .fnode-box {
+  width: 88px;
+  height: 88px;
+  border-radius: 44px;
+}
+
+.fnode-sub .fnode-box {
+  width: 56px;
+  height: 56px;
+  border-radius: 28px;
+}
+
+.fnode-text {
+  text-align: left;
+  font-size: 14px;
+  line-height: 19px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fnode-text b {
+  font-weight: 600;
+}
+
+.fnode-text span {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+.fnode-label {
+  position: absolute;
+  top: calc(100% + 8px);
+  width: 140px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 500;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.fnode-label span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.fnode-sub .fnode-label {
+  font-size: 13px;
+}
+
+.fnode-caption {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.badge {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--canvas);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--bg);
+  box-sizing: content-box;
+}
+
+.badge-spin {
+  background: var(--bg);
+}
+
+.canvas-hint,
+.canvas-banner {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  z-index: 5;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.canvas-banner {
+  right: 16px;
+  left: 16px;
+  margin: 0 auto;
+  max-width: 720px;
+  padding: 14px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.canvas-banner .grow {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.canvas-zoom {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+}
+
+.canvas-zoom button {
+  background: var(--surface);
+}
+
+.status-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  max-width: calc(100% - 180px);
+  overflow-x: auto;
+}
+
+.status-pill .item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-pill .sep {
+  color: var(--sep);
+}
+
+.node-panel {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  bottom: 16px;
+  z-index: 6;
+  width: 340px;
+  max-width: calc(100% - 32px);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow: auto;
+}
+
+.node-panel h2 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.node-panel .section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.node-panel .section > div:first-child {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.node-panel .section > div + div {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.log-line {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  padding-left: 12px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.react-flow__node {
+  pointer-events: all;
+}
