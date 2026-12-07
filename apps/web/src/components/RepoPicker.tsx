@@ -110,6 +110,7 @@ export function RepoPicker({ value, onChange }: { value: RepoChoice; onChange: (
           value={value.repo}
           onChange={(e) => onChange({ ...value, repo: e.target.value, initGit: false })}
           placeholder={local ? '/path/to/your/project' : 'owner/repo'}
+          title={local ? value.repo : undefined}
           aria-invalid={invalid}
           aria-describedby={status ? `${id}-status` : undefined}
           spellCheck={false}
@@ -266,7 +267,7 @@ function FolderBrowser({
           ~
         </button>
         <span className="repo-picker-path" title={listing?.path}>
-          {listing?.path ?? '…'}
+          <bdi>{listing?.path ?? '…'}</bdi>
         </span>
       </div>
 
