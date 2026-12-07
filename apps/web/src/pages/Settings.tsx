@@ -3,6 +3,7 @@ import { TopBar } from '../components/TopBar';
 import { api } from '../lib/api';
 import type { SettingsResponse } from '../lib/github';
 import { useResource } from '../lib/live';
+import { ClaudeConnectionCard } from '../relay/ClaudeConnectionCard';
 
 export function SettingsPage() {
   const { data, reload } = useResource<SettingsResponse>('/api/settings');
@@ -114,6 +115,7 @@ export function SettingsPage() {
             )}
           </p>
         </section>
+        <ClaudeConnectionCard />
 
         <form className="card stack" aria-labelledby="tg" onSubmit={save}>
           <h2 id="tg" className="card-title">

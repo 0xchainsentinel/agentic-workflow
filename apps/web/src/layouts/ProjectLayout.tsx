@@ -5,6 +5,7 @@ import { Switch } from '../components/Switch';
 import { TopBar } from '../components/TopBar';
 import { api } from '../lib/api';
 import { useResource } from '../lib/live';
+import { useClaudeTab } from '../relay/api';
 
 export interface ProjectOutlet {
   detail: ProjectDetail;
@@ -20,11 +21,13 @@ export function ProjectLayout() {
   const { projectId = '' } = useParams();
   const base = `/projects/${projectId}`;
   const { data, error, reload } = useResource<ProjectDetail>(`/api/projects/${projectId}`);
+  const claudeTab = useClaudeTab(base);
 
   const tabs = [
     { label: 'Canvas', to: `${base}/canvas` },
     { label: 'Tasks', to: `${base}/tasks` },
     { label: 'Decisions', to: `${base}/decisions`, count: data?.stats.decisionsOpen },
+    ...claudeTab,
   ];
 
   const setRunning = async (running: boolean) => {
