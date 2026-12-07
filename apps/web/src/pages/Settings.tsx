@@ -48,23 +48,53 @@ export function SettingsPage() {
     <>
       <TopBar crumbs={[{ label: 'Settings' }]} />
       <div className="page narrow">
-        <h1>Settings</h1>
+        <div className="page-head">
+          <div>
+            <h1>Settings</h1>
+            <p className="page-sub">Connections for every project on this machine.</p>
+          </div>
+        </div>
 
         <section className="card stack" aria-labelledby="gh">
           <h2 id="gh" className="card-title">
             GitHub
+            {data && (
+              <span
+                className={`pill tone-${data.github.mode === 'fake' ? 'idle' : data.github.tokenConfigured ? 'done' : 'attention'}`}
+              >
+                {data.github.mode === 'fake'
+                  ? 'Offline'
+                  : data.github.tokenConfigured
+                    ? 'Connected'
+                    : 'No token'}
+              </span>
+            )}
           </h2>
           {data && (
             <p className="muted" style={{ margin: 0 }}>
-              {data.github.mode === 'fake'
-                ? 'Offline mode (GITHUB_MODE=fake): issues and PRs live in a local stand-in, with a real git repository under the data folder.'
-                : data.github.tokenConfigured
-                  ? 'Connected with the personal access token from .env (GITHUB_TOKEN).'
-                  : 'No token. Set GITHUB_TOKEN in .env (scopes: repo) and restart.'}
+              {data.github.mode === 'fake' ? (
+                <>
+                  Offline mode (<code>GITHUB_MODE=fake</code>): issues and PRs live in a local stand-in, with
+                  a real git repository under the data folder.
+                </>
+              ) : data.github.tokenConfigured ? (
+                <>
+                  Connected with the personal access token from <code>.env</code> (<code>GITHUB_TOKEN</code>
+                  ).
+                </>
+              ) : (
+                <>
+                  No token. Create a fine-grained token for your repositories with{' '}
+                  <b>Contents, Issues and Pull requests: read and write</b> and{' '}
+                  <b>Checks and Metadata: read</b>, set it as <code>GITHUB_TOKEN</code> in <code>.env</code>,
+                  then restart.
+                </>
+              )}
             </p>
           )}
           <p className="faint small" style={{ margin: 0 }}>
-            The token stays in .env on this machine. It is never shown here or sent to the browser.
+            The token stays in <code>.env</code> on this machine. It is never shown here or sent to the
+            browser.
           </p>
         </section>
 
@@ -94,29 +124,31 @@ export function SettingsPage() {
           </h2>
           <p className="muted" style={{ margin: 0 }}>
             Get each decision on your phone with a button per option. Create a bot with @BotFather, send it
-            any message, then find your chat id at api.telegram.org/bot&lt;token&gt;/getUpdates.
+            any message, then find your chat id at <code>api.telegram.org/bot&lt;token&gt;/getUpdates</code>.
           </p>
-          <label className="field">
-            Bot token
-            <input
-              className="input"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="123456:ABC…"
-            />
-          </label>
-          <label className="field">
-            Chat id
-            <input
-              className="input"
-              value={chatId}
-              onChange={(e) => setChatId(e.target.value)}
-              spellCheck={false}
-              placeholder="e.g. 123456789"
-            />
-          </label>
+          <div className="grid-2">
+            <label className="field">
+              Bot token
+              <input
+                className="input"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="123456:ABC…"
+              />
+            </label>
+            <label className="field">
+              Chat id
+              <input
+                className="input"
+                value={chatId}
+                onChange={(e) => setChatId(e.target.value)}
+                spellCheck={false}
+                placeholder="e.g. 123456789"
+              />
+            </label>
+          </div>
           <label className="field">
             App address <span className="hint">For “Open in Control Room” links in messages.</span>
             <input

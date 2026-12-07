@@ -87,14 +87,15 @@ function CanvasInner() {
         nodeTypes={nodeTypes}
         fitView
         fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
-        minZoom={0.3}
+        minZoom={0.15}
         maxZoom={1.8}
         nodesConnectable={false}
         proOptions={{ hideAttribution: true }}
         onNodeClick={(_, n) => setSel(n.id)}
         onPaneClick={() => setSel(null)}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#3D3D3D" />
+        {/* Dot colour comes from --canvas-dot (styles.css) so it follows the theme. */}
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
       </ReactFlow>
 
       {project.status !== 'active' && project.status !== 'done' ? (
@@ -182,9 +183,9 @@ const TONE_CLASS: Record<Tone, string> = {
 function NodePanel({ panel, onClose }: { panel: PanelInfo; onClose: () => void }) {
   return (
     <aside className="node-panel" aria-label="Node details">
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+      <div className="node-panel-head">
         <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{panel.kind}</div>
+          <div className="node-panel-kind">{panel.kind}</div>
           <h2>{panel.name}</h2>
         </div>
         <button type="button" className="icon-btn" aria-label="Close panel" onClick={onClose}>
@@ -211,7 +212,7 @@ function NodePanel({ panel, onClose }: { panel: PanelInfo; onClose: () => void }
         </div>
       )}
       {panel.action && (
-        <div style={{ marginTop: 'auto' }}>
+        <div className="node-panel-action">
           <Link className="btn primary lg" to={panel.action.to}>
             {panel.action.label}
           </Link>
