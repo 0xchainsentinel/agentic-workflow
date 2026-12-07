@@ -2,8 +2,6 @@ import type { AgentRole, MergeRules, ProjectSettings, TaskStatus } from './types
 
 export const DEFAULT_BUILD_CONFIG_PATTERNS = [
   '.github/**',
-  '**/package.json',
-  '**/package-lock.json',
   '**/tsconfig*.json',
   '**/vite.config.*',
   '**/webpack.config.*',

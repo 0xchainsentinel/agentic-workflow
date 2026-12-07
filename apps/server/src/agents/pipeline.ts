@@ -95,7 +95,7 @@ export class Pipeline {
       if (out.status === 'needs_decision') {
         // Keep the work so far, ask, and move on to other work.
         await this.workspace
-          .commitAndPush(dir, branch, `WIP #${task.issueNumber}: ${task.title}`)
+          .commitAndPush(project, dir, branch, `WIP #${task.issueNumber}: ${task.title}`)
           .catch(() => false);
         this.store.addTimeline(task.id, 'Coding', `${agent.name} paused: needs your decision`);
         await this.tracker.setStatus(task.id, 'waiting', { resumeStatus: 'ready' });
@@ -123,6 +123,7 @@ export class Pipeline {
       }
 
       const pushed = await this.workspace.commitAndPush(
+        project,
         dir,
         branch,
         `${task.title} (#${task.issueNumber})\n\n${out.summary}`.trim(),

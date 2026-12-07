@@ -7,6 +7,8 @@ import { AgentRunner } from './agents/runner';
 import { Planner } from './agents/planner';
 import { Workspace } from './agents/workspace';
 import { Pipeline } from './agents/pipeline';
+import { MergeGate } from './workflow/merge-gate';
+import { Dispatcher } from './workflow/dispatcher';
 
 /** Wires the workflow together. Tests pass their own GitHub client and providers. */
 export function createEngine(
@@ -21,10 +23,17 @@ export function createEngine(
   const runner = new AgentRunner(store, providers, config);
   const planner = new Planner(store, runner, workspace, tracker);
   const pipeline = new Pipeline(store, runner, workspace, tracker, github);
+  const gate = new MergeGate(store, github, tracker);
+  pipeline.onApproved = (task, review) => gate.handle(task, review);
+  const dispatcher = new Dispatcher(store, runner, pipeline, gate, config.DISPATCH_INTERVAL_MS);
 
   const hooks: EngineHooks = {
     generatePlan: (projectId) => planner.generate(projectId),
-    approvePlan: (projectId) => planner.approve(projectId),
+    approvePlan: async (projectId) => {
+      await planner.approve(projectId);
+      dispatcher.kick();
+    },
+    onProjectResumed: () => dispatcher.kick(),
     createIssueForTask: (taskId) => tracker.publishTask(taskId),
   };
 
@@ -36,9 +45,13 @@ export function createEngine(
     runner,
     planner,
     pipeline,
-    start() {},
+    gate,
+    dispatcher,
+    start() {
+      dispatcher.start();
+    },
     async stop() {
-      runner.cancelAll();
+      await dispatcher.stop();
     },
   };
 }
