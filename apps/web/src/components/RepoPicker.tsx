@@ -97,7 +97,7 @@ export function RepoPicker({ value, onChange }: { value: RepoChoice; onChange: (
           value={value.source}
           onChange={(e) => switchTo(e.target.value as RepoSource)}
         >
-          <option value="github">GitHub repository</option>
+          <option value="github">GitHub</option>
           <option value="local">Local folder</option>
         </select>
         <span className="repo-picker-divider" aria-hidden="true" />

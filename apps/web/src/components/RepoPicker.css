@@ -2,8 +2,8 @@
 
 .repo-picker {
   position: relative;
-  /* Takes most of the action row: the form's spacer after it only gets the leftovers. */
-  flex: 4 1 340px;
+  /* Fills the action row between "Attach docs" and "Generate plan". */
+  flex: 1 1 340px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -255,4 +255,20 @@
   flex: 1;
   font-size: 12px;
   color: var(--text-faint);
+}
+
+/* Phones: the path and Browse wrap onto their own line under the source dropdown. */
+@media (max-width: 720px) {
+  .repo-picker-field {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding: 4px 4px 4px 12px;
+  }
+  .repo-picker-divider {
+    display: none;
+  }
+  .repo-picker-input {
+    flex: 1 1 140px;
+    min-height: 32px;
+  }
 }

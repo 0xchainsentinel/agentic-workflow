@@ -160,7 +160,6 @@ export function NewProjectPage() {
                 }}
               />
               <RepoPicker value={repo} onChange={setRepo} />
-              <span style={{ flex: 1 }} />
               <button type="submit" className="btn primary lg" disabled={busy}>
                 {busy ? 'Creating…' : 'Generate plan'}
               </button>

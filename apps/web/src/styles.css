@@ -510,13 +510,6 @@ select {
   font-size: 13px;
 }
 
-.input::placeholder,
-.textarea::placeholder,
-.brief-input::placeholder,
-.repo-field input::placeholder {
-  color: var(--text-faint);
-}
-
 .input:hover,
 .textarea:hover,
 .select:hover {
@@ -1906,41 +1899,6 @@ code {
   gap: 8px;
 }
 
-.repo-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  min-width: 0;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
-  color: var(--text-muted);
-}
-
-.repo-field input {
-  border: 0;
-  background: transparent;
-  width: 200px;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.repo-field input:focus-visible {
-  outline: none;
-}
-
-.repo-field:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-.repo-field input[aria-invalid='true'] {
-  color: var(--attention-fg);
-}
-
 .attachments {
   list-style: none;
   margin: 0;
@@ -2204,15 +2162,6 @@ code {
     font-size: 22px;
   }
   .brief-actions > .btn.primary {
-    width: 100%;
-  }
-  .brief-actions > span[style] {
-    display: none;
-  }
-  .repo-field {
-    flex: 1 1 180px;
-  }
-  .repo-field input {
     width: 100%;
   }
 
