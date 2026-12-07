@@ -6,6 +6,7 @@ import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import type { AppContext } from './context';
 import { apiRoutes } from './routes/api';
+import { LocalRepoError } from './services/local-repo';
 
 const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 
@@ -18,6 +19,7 @@ export async function buildApp(ctx: AppContext, opts: { serveWeb?: boolean } = {
         .code(400)
         .send({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     }
+    if (err instanceof LocalRepoError) return reply.code(400).send({ error: err.message, code: err.code });
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) console.error(err);
     return reply.code(status).send({ error: err instanceof Error ? err.message : 'Error' });

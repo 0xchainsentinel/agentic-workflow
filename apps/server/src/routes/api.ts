@@ -1,9 +1,16 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { startOfWeek, type ProjectDetail, type ProjectSummary, type Overview } from '@control-room/shared';
+import {
+  isLocalRepo,
+  startOfWeek,
+  type ProjectDetail,
+  type ProjectSummary,
+  type Overview,
+} from '@control-room/shared';
 import type { AppContext } from '../context';
 import { ensureTeam } from '../services/team';
 import { answerDecision, DecisionError } from '../services/decisions';
+import { listDirs, prepareLocalRepo } from '../services/local-repo';
 
 const providerChoice = z.object({
   provider: z.enum(['claude', 'codex', 'mock']),
@@ -41,19 +48,33 @@ const settingsPatch = z
 
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
+/** GitHub owner/name, or an absolute path (or ~/path) to a git repository on this machine. */
+const repoField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1000)
+  .refine((v) => repoPattern.test(v) || isLocalRepo(v) || v === '~' || v.startsWith('~/'), {
+    message: 'Use owner/name for GitHub, or the absolute path of a local folder',
+  });
+const isLocalInput = (v: string) => isLocalRepo(v) || v === '~' || v.startsWith('~/');
+
 const createProjectBody = z.object({
   name: z.string().trim().min(1).max(120),
   brief: z.string().trim().min(1).max(50000),
-  repo: z.string().trim().regex(repoPattern, 'Use owner/name'),
-  baseBranch: z.string().trim().min(1).max(200).default('main'),
+  repo: repoField,
+  /** Default: main on GitHub; the checked-out branch for a local folder. */
+  baseBranch: z.string().trim().min(1).max(200).optional(),
   settings: settingsPatch.optional(),
   generatePlan: z.boolean().default(true),
+  /** Local folder only: `git init` it (or make the first commit) when it has no commits yet. */
+  initGit: z.boolean().default(false),
 });
 
 const updateProjectBody = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   brief: z.string().trim().min(1).max(50000).optional(),
-  repo: z.string().trim().regex(repoPattern, 'Use owner/name').optional(),
+  repo: repoField.optional(),
   baseBranch: z.string().trim().min(1).max(200).optional(),
   running: z.boolean().optional(),
   settings: settingsPatch.optional(),
@@ -117,8 +138,11 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get('/api/projects', async () => store.listProjects().map((p) => summary(p.id)));
 
   app.post('/api/projects', async (req, reply) => {
-    const body = createProjectBody.parse(req.body);
-    const project = store.createProject(body);
+    const { initGit, ...body } = createProjectBody.parse(req.body);
+    const target = isLocalInput(body.repo)
+      ? await prepareLocalRepo(body.repo, { baseBranch: body.baseBranch, initGit })
+      : { repo: body.repo, baseBranch: body.baseBranch ?? 'main' };
+    const project = store.createProject({ ...body, ...target });
     ensureTeam(store, project);
     if (body.generatePlan && hooks.generatePlan) {
       store.updateProject(project.id, { status: 'planning' });
@@ -148,6 +172,10 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     const before = store.getProject(req.params.id);
     if (!before) return notFound(reply, 'Project');
     const body = updateProjectBody.parse(req.body);
+    const repo = body.repo ?? before.repo;
+    if (isLocalInput(repo) && (body.repo !== undefined || body.baseBranch !== undefined)) {
+      Object.assign(body, await prepareLocalRepo(repo, { baseBranch: body.baseBranch ?? before.baseBranch }));
+    }
     const project = store.updateProject(before.id, body);
     if (body.settings?.developerCount !== undefined) ensureTeam(store, project);
     if (body.running !== undefined && body.running !== before.running) {
@@ -286,6 +314,24 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
   );
 
   app.get<{ Params: { id: string } }>('/api/projects/:id/runs', async (req) => store.listRuns(req.params.id));
+
+  /* ---------- local folders ---------- */
+
+  // Folder picker for local-folder projects. Read-only: lists folder names, never file contents.
+  app.get<{ Querystring: { path?: string } }>('/api/local/dirs', async (req, reply) => {
+    const input = req.query.path?.trim();
+    if (input && !isLocalInput(input)) return reply.code(400).send({ error: 'Use an absolute path' });
+    try {
+      return listDirs(input || undefined);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') return reply.code(404).send({ error: `${input} does not exist` });
+      if (code === 'ENOTDIR') return reply.code(400).send({ error: `${input} is not a folder` });
+      if (code === 'EACCES' || code === 'EPERM')
+        return reply.code(403).send({ error: `No permission to read ${input}` });
+      throw e;
+    }
+  });
 
   /* ---------- settings ---------- */
 
