@@ -88,6 +88,29 @@ Reply comment (posted by the Claude session):
   `POST /api/projects/:id/relay/finalise`.
 - `prompt.ts` — the setup prompt for the Claude session.
 
+### Server details
+
+- Cancelling: when a run is cancelled (pause, shutdown, task cancel) Control Room stops waiting,
+  marks the request `cancelled` and posts `<!-- control-room:cancel {"id":"rq_…"} -->`; the session
+  skips requests with a cancel comment. On restart, requests of runs that died with the old process
+  are cancelled the same way; chat and finalise requests stay open (their replies are still used).
+- Replies must start with the reply marker (first line). The first reply per id from an allowed
+  author wins; replies to answered or cancelled requests are ignored.
+- Polling: `RELAY_POLL_MS` (default 10000). One poll per project at a time, shared by the background
+  loop and every run waiting on that project; only projects with open requests are polled.
+- `develop`: before posting, an in-progress (conflicted) merge of the base is aborted and the
+  worktree's HEAD is pushed to the task branch (non-force). After the reply the worktree (Control
+  Room's scratch clone under `DATA_DIR/repos/`) is reset to the fetched branch. The pipeline then
+  commits nothing, pushes nothing new and opens/updates the PR as usual. If Claude pushed nothing
+  on a new task, you get the usual "finished without changing any files" decision.
+- Request comments are cut to fit GitHub's 65536-character limit (long review diffs are truncated).
+- Run requests find their project from the run's working directory (`DATA_DIR/repos/<projectId>/…`).
+- API: `PUT /api/relay/settings` takes `{ connection?, replyAuthors? }` and returns
+  `RelaySettingsResponse`. Every project route returns `ProjectRelay`: `start` 200, `messages` 201,
+  `finalise` 202. Errors: 404 unknown project, 400 relay not available / bad body, 409 finalise when
+  the project is planning, active or done, or a finalise is already open, 502 GitHub failed.
+- Events: `relay.request`, `relay.reply`, `relay.error` (and `plan.ready` after a finalise).
+
 ## Web pieces (`apps/web/src/relay/`)
 
 - `ClaudeConnectionCard` — in Settings → Agents: Direct login / Relay, reply authors, short how-to.

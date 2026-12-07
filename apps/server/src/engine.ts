@@ -10,15 +10,17 @@ import { Pipeline } from './agents/pipeline';
 import { MergeGate } from './workflow/merge-gate';
 import { Dispatcher } from './workflow/dispatcher';
 import { DecisionHandler } from './workflow/decision-handler';
+import { RelayService, type RelayDeps } from './relay/service';
 
 /** Wires the workflow together. Tests pass their own GitHub client and providers. */
 export function createEngine(
   config: Config,
   store: Store,
-  deps: { github?: GitHubClient; providers?: ProviderRegistry } = {},
+  deps: { github?: GitHubClient; providers?: ProviderRegistry; relay?: RelayDeps } = {},
 ) {
   const github = deps.github ?? createGitHub(config);
-  const providers = deps.providers ?? createProviders();
+  const relay = new RelayService(config, store, deps.relay); // Claude relay (docs/claude-relay.md)
+  const providers = relay.wrap(deps.providers ?? createProviders());
   const tracker = new Tracker(store, github);
   const workspace = new Workspace(config.dataDir, github);
   const runner = new AgentRunner(store, providers, config);
@@ -26,6 +28,7 @@ export function createEngine(
   const pipeline = new Pipeline(store, runner, workspace, tracker, github);
   const gate = new MergeGate(store, github, tracker);
   pipeline.onApproved = (task, review) => gate.handle(task, review);
+  relay.bind({ planner, workspace });
   const decisions = new DecisionHandler(store, tracker, github, gate);
   const dispatcher = new Dispatcher(store, runner, pipeline, gate, config.DISPATCH_INTERVAL_MS);
 
@@ -75,11 +78,14 @@ export function createEngine(
     gate,
     decisions,
     dispatcher,
+    relay,
     start() {
+      relay.start();
       dispatcher.start();
     },
     async stop() {
       await dispatcher.stop();
+      await relay.stop();
     },
   };
 }
