@@ -102,4 +102,39 @@ describe('API', () => {
     await app.inject({ method: 'PUT', url: '/api/settings', payload: { telegramBotToken: '••••ABCD' } });
     expect((await app.inject('/api/settings')).json().telegramBotToken).toBe('••••ABCD');
   });
+
+  it('edits and removes planned tasks, but not active ones', async () => {
+    const { ctx, app } = await setup();
+    const p = ctx.store.createProject({ name: 'X', brief: 'x', repo: 'me/x' });
+    const a = ctx.store.createTask({ projectId: p.id, title: 'A', status: 'draft' });
+    const b = ctx.store.createTask({ projectId: p.id, title: 'B', status: 'draft', dependsOn: [a.id] });
+    const live = ctx.store.createTask({ projectId: p.id, title: 'C', status: 'coding' });
+
+    const edited = await app.inject({ method: 'PATCH', url: `/api/tasks/${a.id}`, payload: { title: 'A2' } });
+    expect(edited.json().title).toBe('A2');
+    expect(
+      (await app.inject({ method: 'PATCH', url: `/api/tasks/${live.id}`, payload: { title: 'Z' } }))
+        .statusCode,
+    ).toBe(409);
+
+    expect((await app.inject({ method: 'DELETE', url: `/api/tasks/${a.id}` })).statusCode).toBe(204);
+    expect(ctx.store.getTask(a.id)).toBeNull();
+    expect(ctx.store.getTask(b.id)!.dependsOn).toEqual([]);
+    expect((await app.inject({ method: 'DELETE', url: `/api/tasks/${live.id}` })).statusCode).toBe(409);
+  });
+
+  it('cancels queued tasks through the engine', async () => {
+    const { ctx, app } = await setup();
+    const cancelled: string[] = [];
+    ctx.hooks.cancelTask = async (id) => {
+      cancelled.push(id);
+      ctx.store.updateTask(id, { status: 'cancelled' });
+    };
+    const p = ctx.store.createProject({ name: 'X', brief: 'x', repo: 'me/x' });
+    const t = ctx.store.createTask({ projectId: p.id, title: 'A', status: 'ready' });
+    const res = await app.inject({ method: 'POST', url: `/api/tasks/${t.id}/cancel` });
+    expect(res.json().status).toBe('cancelled');
+    expect(cancelled).toEqual([t.id]);
+    expect((await app.inject({ method: 'POST', url: `/api/tasks/${t.id}/cancel` })).statusCode).toBe(409);
+  });
 });
