@@ -7,6 +7,7 @@ import type { AppContext } from './context';
 import { createEngine } from './engine';
 import { seedDemo } from './seed';
 import { TelegramNotifier } from './services/telegram';
+import { relayRoutes } from './relay/routes';
 
 const config = loadEnv();
 const bus = new Bus();
@@ -19,6 +20,7 @@ engine.hooks.telegramEnabled = () => telegram.enabled();
 engine.hooks.sendTestMessage = () => telegram.send('Control Room is connected. Decisions will show up here.');
 const ctx: AppContext = { config, store, bus, hooks: engine.hooks };
 const app = await buildApp(ctx, { serveWeb: true });
+await app.register(async (api) => relayRoutes(api, engine.relay));
 await app.listen({ port: config.PORT, host: config.HOST });
 engine.start();
 // After start, so restart recovery doesn't reset the sample's "working" agents.
