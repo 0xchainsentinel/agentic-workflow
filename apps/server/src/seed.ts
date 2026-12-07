@@ -5,8 +5,9 @@ const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString();
 
 /**
  * Sample project matching the approved prototype ("Skyrunner web port").
- * Loaded with DEMO_SEED=1 on an empty database; pair it with GITHUB_MODE=fake and
- * AGENT_PROVIDER_OVERRIDE=mock to watch the whole flow run without any accounts.
+ * Loaded with DEMO_SEED=1 on an empty database. It is a snapshot of a project mid-flight and starts
+ * paused: its issues don't exist on any GitHub. To watch agents work, create a new project with
+ * GITHUB_MODE=fake and AGENT_PROVIDER_OVERRIDE=mock.
  */
 export function seedDemo(store: Store): string {
   const brief =
@@ -20,7 +21,7 @@ export function seedDemo(store: Store): string {
     settings: { testCommand: 'npx playwright test', weeklyBudgetUsd: 120 },
   });
   ensureTeam(store, p);
-  store.updateProject(p.id, { status: 'active', running: true });
+  store.updateProject(p.id, { status: 'active', running: false });
 
   const agents = store.listAgents(p.id);
   const byName = (n: string) => agents.find((a) => a.name === n)!;
@@ -51,7 +52,7 @@ export function seedDemo(store: Store): string {
       projectId: p.id,
       milestoneId: m[ms]!.id,
       title,
-      body: `${title}.`,
+      body: /[.?!]$/.test(title) ? title : `${title}.`,
       acceptanceCriteria: ['Matches the original game', 'Runs in Chrome, Firefox and Safari'],
       status,
     });

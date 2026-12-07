@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -20,8 +21,24 @@ const schema = z.object({
 
 export type Config = z.infer<typeof schema> & { dataDir: string; dbPath: string };
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+/** The repository root, where `.env` lives and relative paths in it are resolved from. */
+export const ROOT_DIR = path.resolve(import.meta.dirname, '../../..');
+
+/**
+ * Loads `.env` from the repository root. Variables already set in the environment win.
+ * Secrets are then removed from process.env so agent commands (which inherit it) can't read them;
+ * the server keeps them in the returned config only.
+ */
+export function loadEnv(): Config {
+  const file = path.join(ROOT_DIR, '.env');
+  if (fs.existsSync(file)) process.loadEnvFile(file);
+  const config = loadConfig(process.env, ROOT_DIR);
+  for (const secret of ['GITHUB_TOKEN', 'TELEGRAM_BOT_TOKEN']) delete process.env[secret];
+  return config;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, baseDir = process.cwd()): Config {
   const parsed = schema.parse(env);
-  const dataDir = path.resolve(parsed.DATA_DIR);
+  const dataDir = path.resolve(baseDir, parsed.DATA_DIR);
   return { ...parsed, dataDir, dbPath: path.join(dataDir, 'control-room.db') };
 }

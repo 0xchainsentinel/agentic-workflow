@@ -1,7 +1,317 @@
+import { useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router';
+import type { AgentRole, ProjectSettings, ProviderId } from '@control-room/shared';
+import { useProject } from '../layouts/ProjectLayout';
+import { api } from '../lib/api';
+
+const ROLES: { role: AgentRole; label: string }[] = [
+  { role: 'planner', label: 'Planner' },
+  { role: 'developer', label: 'Developers' },
+  { role: 'qa', label: 'QA' },
+  { role: 'reviewer', label: 'Reviewer' },
+];
+
 export function ProjectSettingsPage() {
+  const { detail, reload } = useProject();
+  const navigate = useNavigate();
+  const p = detail.project;
+  const [name, setName] = useState(p.name);
+  const [brief, setBrief] = useState(p.brief);
+  const [repo, setRepo] = useState(p.repo);
+  const [baseBranch, setBaseBranch] = useState(p.baseBranch);
+  const [s, setS] = useState<ProjectSettings>(p.settings);
+  const [patterns, setPatterns] = useState(p.settings.mergeRules.buildConfigPatterns.join('\n'));
+  const [status, setStatus] = useState<{ ok: boolean; text: string }>();
+  const [busy, setBusy] = useState(false);
+  const locked = p.status === 'active' || p.status === 'done';
+
+  const rule = <K extends keyof ProjectSettings['mergeRules']>(k: K, v: ProjectSettings['mergeRules'][K]) =>
+    setS((x) => ({ ...x, mergeRules: { ...x.mergeRules, [k]: v } }));
+  const num = (v: string) => Math.max(0, Number(v.replace(/[^0-9.]/g, '')) || 0);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setStatus(undefined);
+    try {
+      await api.patch(`/api/projects/${p.id}`, {
+        name,
+        brief,
+        ...(locked ? {} : { repo, baseBranch }),
+        settings: {
+          ...s,
+          maxConcurrency: Math.max(1, Math.round(s.maxConcurrency)),
+          developerCount: Math.max(1, Math.round(s.developerCount)),
+          mergeRules: {
+            ...s.mergeRules,
+            maxReviewRounds: Math.max(1, Math.round(s.mergeRules.maxReviewRounds)),
+            buildConfigPatterns: patterns
+              .split('\n')
+              .map((x) => x.trim())
+              .filter(Boolean),
+          },
+        },
+      });
+      await reload();
+      setStatus({ ok: true, text: 'Saved' });
+    } catch (err) {
+      setStatus({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!confirm(`Delete ${p.name} from Control Room? GitHub issues, branches and PRs are kept.`)) return;
+    await api.del(`/api/projects/${p.id}`);
+    navigate('/projects');
+  };
+
   return (
-    <div className="page">
+    <div className="page narrow">
       <h1>Project settings</h1>
+      <form className="stack-lg" onSubmit={save}>
+        <section className="card stack" aria-labelledby="ps-project">
+          <h2 id="ps-project" className="card-title">
+            Project
+          </h2>
+          <label className="field">
+            Name
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
+          </label>
+          <label className="field">
+            Brief <span className="hint">The planner reads this. Agents see it as project context.</span>
+            <textarea
+              className="textarea"
+              rows={8}
+              value={brief}
+              onChange={(e) => setBrief(e.target.value)}
+            />
+          </label>
+          <div className="grid-2">
+            <label className="field">
+              GitHub repository
+              <input
+                className="input"
+                value={repo}
+                onChange={(e) => setRepo(e.target.value)}
+                disabled={locked}
+                spellCheck={false}
+              />
+            </label>
+            <label className="field">
+              Base branch
+              <input
+                className="input"
+                value={baseBranch}
+                onChange={(e) => setBaseBranch(e.target.value)}
+                disabled={locked}
+              />
+            </label>
+          </div>
+          {locked && (
+            <span className="hint faint small">The repository is fixed once the plan is approved.</span>
+          )}
+        </section>
+
+        <section className="card stack" aria-labelledby="ps-team">
+          <h2 id="ps-team" className="card-title">
+            Team and budget
+          </h2>
+          <div className="grid-3">
+            <label className="field">
+              Developers
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={20}
+                value={s.developerCount}
+                onChange={(e) => setS({ ...s, developerCount: num(e.target.value) })}
+              />
+            </label>
+            <label className="field">
+              Coding at once
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={20}
+                value={s.maxConcurrency}
+                onChange={(e) => setS({ ...s, maxConcurrency: num(e.target.value) })}
+              />
+            </label>
+            <label className="field">
+              Weekly budget (USD)
+              <input
+                className="input"
+                inputMode="decimal"
+                value={s.weeklyBudgetUsd}
+                onChange={(e) => setS({ ...s, weeklyBudgetUsd: num(e.target.value) })}
+              />
+            </label>
+          </div>
+          <div className="grid-2 providers">
+            {ROLES.map(({ role, label }) => (
+              <div key={role} className="field">
+                <span id={`prov-${role}`}>{label}</span>
+                <div className="row-inline">
+                  <select
+                    className="select"
+                    aria-labelledby={`prov-${role}`}
+                    value={s.providers[role].provider}
+                    onChange={(e) =>
+                      setS({
+                        ...s,
+                        providers: {
+                          ...s.providers,
+                          [role]: { ...s.providers[role], provider: e.target.value as ProviderId },
+                        },
+                      })
+                    }
+                  >
+                    <option value="claude">Claude</option>
+                    <option value="codex">Codex</option>
+                    <option value="mock">Mock</option>
+                  </select>
+                  <input
+                    className="input"
+                    aria-label={`${label} model`}
+                    placeholder="Default model"
+                    value={s.providers[role].model ?? ''}
+                    onChange={(e) =>
+                      setS({
+                        ...s,
+                        providers: {
+                          ...s.providers,
+                          [role]: { ...s.providers[role], model: e.target.value },
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="card stack" aria-labelledby="ps-qa">
+          <h2 id="ps-qa" className="card-title">
+            Tests
+          </h2>
+          <label className="field">
+            Setup command <span className="hint">Runs in a fresh checkout before coding or testing.</span>
+            <input
+              className="input mono"
+              value={s.setupCommand}
+              onChange={(e) => setS({ ...s, setupCommand: e.target.value })}
+              placeholder="npm ci"
+            />
+          </label>
+          <label className="field">
+            Test command <span className="hint">QA runs it on every PR. Leave empty for agent-only QA.</span>
+            <input
+              className="input mono"
+              value={s.testCommand}
+              onChange={(e) => setS({ ...s, testCommand: e.target.value })}
+              placeholder="npm test"
+            />
+          </label>
+        </section>
+
+        <section className="card stack" aria-labelledby="ps-merge">
+          <h2 id="ps-merge" className="card-title">
+            Merge rules
+          </h2>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={s.mergeRules.autoMerge}
+              onChange={(e) => rule('autoMerge', e.target.checked)}
+            />
+            Auto-merge when tests pass and the reviewer approves
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={s.mergeRules.askBeforeEveryMerge}
+              onChange={(e) => rule('askBeforeEveryMerge', e.target.checked)}
+            />
+            Ask me before every merge
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={s.mergeRules.holdOnNewDependency}
+              onChange={(e) => rule('holdOnNewDependency', e.target.checked)}
+            />
+            Ask me before adding a dependency
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={s.mergeRules.holdOnInterfaceChange}
+              onChange={(e) => rule('holdOnInterfaceChange', e.target.checked)}
+            />
+            Ask me when a module interface changes
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={s.mergeRules.holdOnBuildConfig}
+              onChange={(e) => rule('holdOnBuildConfig', e.target.checked)}
+            />
+            Ask me when build or CI config changes
+          </label>
+          <div className="grid-2">
+            <label className="field">
+              Ask me after this many review rounds
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={10}
+                value={s.mergeRules.maxReviewRounds}
+                onChange={(e) => rule('maxReviewRounds', num(e.target.value))}
+              />
+            </label>
+          </div>
+          <label className="field">
+            Build and CI config files <span className="hint">One pattern per line, e.g. .github/**</span>
+            <textarea
+              className="textarea mono"
+              rows={5}
+              value={patterns}
+              onChange={(e) => setPatterns(e.target.value)}
+            />
+          </label>
+        </section>
+
+        {status && (
+          <div className={status.ok ? 'ok-banner' : 'error-banner'} role="status">
+            {status.text}
+          </div>
+        )}
+        <div className="actions">
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? 'Saving…' : 'Save settings'}
+          </button>
+        </div>
+      </form>
+
+      <section className="card stack danger-zone" aria-labelledby="ps-danger">
+        <h2 id="ps-danger" className="card-title">
+          Delete project
+        </h2>
+        <p className="muted" style={{ margin: 0 }}>
+          Removes the project, its agents and history from Control Room. Nothing on GitHub is deleted.
+        </p>
+        <div className="actions">
+          <button type="button" className="btn danger" onClick={remove}>
+            Delete project
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

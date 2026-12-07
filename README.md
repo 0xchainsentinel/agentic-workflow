@@ -6,21 +6,95 @@ Describe a project once. A planner agent breaks it into tasks, developer agents 
 parallel and open pull requests, a QA agent tests, a reviewer agent reviews, and merge rules decide
 what auto-merges. Agents stop and ask you only when your rules say a decision needs you.
 
+GitHub is the source of truth: every task is an issue, its status is a label, and every change is a
+branch and a pull request.
+
 ## Requirements
 
 - Node.js 22+ and npm 10+
 - git
+- For real agents: a Claude subscription (Claude Code login) and/or a ChatGPT plan with Codex
+  (Codex CLI login) on the machine that runs the server. See [docs/agents.md](docs/agents.md).
+- For real repositories: a GitHub personal access token.
 
-## Getting started
+## Try it without any account
 
 ```bash
 npm install
 cp .env.example .env
+```
+
+In `.env` set `GITHUB_MODE=fake`, `AGENT_PROVIDER_OVERRIDE=mock` and `DEMO_SEED=1`, then:
+
+```bash
 npm run dev
 ```
 
-- Web UI: http://127.0.0.1:5173 (Vite dev server, proxies `/api` to the server)
-- API: http://127.0.0.1:4317
+Open http://127.0.0.1:5173. You get a paused sample project to look around. To watch agents
+work, create a new project: any `owner/name` works in fake mode. End a sentence of the brief with
+`?` to see an agent stop and ask you.
+
+## Use it for real
+
+1. Sign in to the model providers once on this machine: run `claude` and `/login`, and/or `codex login`.
+2. Create a fine-grained GitHub token for your repositories (Contents, Issues and Pull requests:
+   read/write; Checks and Metadata: read). Put it in `.env` as `GITHUB_TOKEN` with `GITHUB_MODE=live`.
+3. Optional: add a Telegram bot in Settings to get decisions on your phone (see below).
+4. `npm run build && npm start`, then open http://127.0.0.1:4317.
+5. Add an `AGENTS.md` to your repository with your conventions and review checklist
+   ([template](docs/AGENTS.template.md)).
+
+The server listens on 127.0.0.1 only and has no login. Agents run commands on this machine; read
+[Safety](docs/agents.md#safety) first.
+
+## How it works
+
+```
+brief ─▶ planner ─▶ plan (you approve) ─▶ issues labelled `ready`
+                                              │
+                    dispatcher hands tasks to free developers (max concurrency, dependencies)
+                                              │
+        developer: worktree + branch ─▶ PR (`in-progress`) ─▶ QA (`in-review`) ─▶ reviewer
+                                              │
+                    merge gate: your rules ─▶ auto-merge (`done`) or hold for you (`needs-decision`)
+```
+
+- **Plan approval.** Nothing starts until you approve the plan. You can edit or remove tasks first.
+- **Dispatcher.** Every few seconds it hands unblocked tasks to free developers, gives the oldest PR
+  to QA and to the reviewer, and stops starting work when the weekly budget is spent.
+- **QA and review.** Failed QA goes back to the developer with the report; after three failed attempts
+  the task asks you. Requested changes go back up to the review-round limit; then the PR is held for you.
+- **Merge gate.** Auto-merges when tests pass, the reviewer approves and nothing in your rules needs
+  you: new dependencies, interface changes, build/CI config, high risk, or "ask before every merge".
+- **Decisions.** When an agent needs a call (or the gate holds a PR), the task waits and you get a
+  decision with options and a recommendation, in the app and on Telegram. Your answer goes back to
+  the agent as a note, and work resumes.
+
+## Screens
+
+| Screen      | What you do there                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| Projects    | All projects, progress, spend vs budget, pause or resume each one                        |
+| New project | Write the brief, attach docs, pick the repo, rules, budget and provider                  |
+| Canvas      | The live workflow: who is working on what, what is waiting on you; click a node for more |
+| Tasks       | Every task by milestone and status, its timeline, issue and PR; add or cancel tasks      |
+| Decisions   | Questions and held PRs, with options, a recommendation and a note for the agent          |
+| Settings    | GitHub status, providers, Telegram; per project: team, budget, tests, merge rules        |
+
+## Telegram
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. Send your bot any message, then open `https://api.telegram.org/bot<token>/getUpdates` and copy
+   `message.chat.id`.
+3. Enter both in Settings (or `.env`) and press **Send a test message**.
+
+Each new decision arrives with one button per option; pressing one answers it. The bot also tells
+you when a plan is ready, a plan failed, the budget is reached or a project is done. It polls
+Telegram, so the server needs no public address. Button presses from other chats are ignored.
+
+## Configuration
+
+All settings are in [`.env.example`](.env.example). Never commit `.env`.
 
 ## Scripts
 
@@ -38,8 +112,14 @@ npm run dev
 ## Layout
 
 ```
-apps/server      Node + Fastify API, SQLite, agents, dispatcher
+apps/server      Fastify API, SQLite store, GitHub client, agents, dispatcher, merge gate, Telegram
 apps/web         React + Vite + React Flow UI
-packages/shared  Types shared by server and web
-docs/            Architecture and design notes
+packages/shared  Types and defaults shared by server and web
+docs/            Agents, providers and the roadmap for other models
 ```
+
+## Roadmap
+
+v1 is an MVP: agents run on Claude or Codex through their SDKs with subscription login. Next:
+any SDK-based model with API keys, and local models (Ollama, LM Studio, vLLM) through an
+OpenAI-compatible provider. Details in [docs/agents.md](docs/agents.md#planned-any-model-including-local-ones).
