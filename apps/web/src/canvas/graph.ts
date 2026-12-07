@@ -1,5 +1,7 @@
 import {
   ago,
+  isLocalRepo,
+  repoName,
   shortAge,
   type Agent,
   type AppEvent,
@@ -104,6 +106,7 @@ function agentStatus(a: Agent): string {
 
 export function buildGraph(detail: ProjectDetail, base: string): Graph {
   const { project, agents, tasks, decisions, events, stats } = detail;
+  const local = isLocalRepo(project.repo);
   const nodes: CanvasNode[] = [];
   const edges: CanvasEdge[] = [];
   const panels: Record<string, PanelInfo> = {};
@@ -218,8 +221,8 @@ export function buildGraph(detail: ProjectDetail, base: string): Graph {
       x: 287,
       y: CY + 140,
       glyph: 'github',
-      title: 'GitHub',
-      subtitle: 'GitHub',
+      title: local ? 'Local repo' : 'GitHub',
+      subtitle: local ? repoName(project.repo) : 'GitHub',
       caption: 'Tools',
       tone: 'idle',
       badge: null,
@@ -239,11 +242,15 @@ export function buildGraph(detail: ProjectDetail, base: string): Graph {
     };
     panels.github = {
       kind: 'Tool',
-      name: 'GitHub',
+      name: local ? 'Local repo' : 'GitHub',
       status: project.repo,
       tone: 'idle',
-      now: `github.com/${project.repo} · issues, labels, branches, PRs and checks.`,
-      owns: 'Every task is an issue; every change is a pull request.',
+      now: local
+        ? `Local folder ${project.repo} · task branches are pushed here and squash-merged into ${project.baseBranch}.`
+        : `github.com/${project.repo} · issues, labels, branches, PRs and checks.`,
+      owns: local
+        ? 'Tasks and pull requests are tracked by Control Room; merges need a clean working tree on the base branch.'
+        : 'Every task is an issue; every change is a pull request.',
       recent: [],
       action: { label: 'Repository settings', to: `${base}/settings` },
     };

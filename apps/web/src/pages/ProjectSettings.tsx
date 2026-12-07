@@ -90,10 +90,11 @@ export function ProjectSettingsPage() {
           </label>
           <div className="grid-2">
             <label className="field">
-              GitHub repository
+              Repository <span className="hint">GitHub owner/name, or a local folder path</span>
               <input
                 className="input"
                 value={repo}
+                placeholder="owner/name or /path/to/folder"
                 onChange={(e) => setRepo(e.target.value)}
                 disabled={locked}
                 spellCheck={false}

@@ -136,4 +136,20 @@ describe('buildGraph', () => {
     expect(g.panels.a1!.action?.label).toBe('Open #5');
     expect(g.panels.merge!.action?.to).toBe('/projects/p/decisions?d=d1');
   });
+
+  it('shows a local folder project as "Local repo" with the folder name', () => {
+    const d = detail();
+    expect(buildGraph(d, '/projects/p').nodes.find((n) => n.id === 'github')).toMatchObject({
+      title: 'GitHub',
+      subtitle: 'GitHub',
+    });
+    d.project.repo = '/home/me/code/skyrunner';
+    const g = buildGraph(d, '/projects/p');
+    expect(g.nodes.find((n) => n.id === 'github')).toMatchObject({
+      title: 'Local repo',
+      subtitle: 'skyrunner',
+    });
+    expect(g.panels.github!.name).toBe('Local repo');
+    expect(g.panels.github!.now).not.toContain('github.com');
+  });
 });
