@@ -1,7 +1,116 @@
+import { Link } from 'react-router';
+import type { ProjectStatus, ProjectSummary } from '@control-room/shared';
+import { PlusIcon } from '../components/icons';
+import { Switch } from '../components/Switch';
+import { TopBar } from '../components/TopBar';
+import { api } from '../lib/api';
+import { money, plural } from '../lib/format';
+import { useResource } from '../lib/live';
+
+const STATUS: Record<ProjectStatus, { text: string; tone: string }> = {
+  draft: { text: 'No plan yet', tone: 'idle' },
+  planning: { text: 'Planning', tone: 'working' },
+  plan_review: { text: 'Plan ready for you', tone: 'attention' },
+  active: { text: 'Active', tone: 'working' },
+  done: { text: 'Done', tone: 'done' },
+};
+
 export function ProjectsPage() {
+  const { data, error, reload } = useResource<ProjectSummary[]>('/api/projects');
+
+  const setRunning = async (p: ProjectSummary, running: boolean) => {
+    await api.patch(`/api/projects/${p.id}`, { running });
+    await reload();
+  };
+
   return (
-    <div className="page">
-      <h1>Projects</h1>
-    </div>
+    <>
+      <TopBar crumbs={[{ label: 'Projects' }]} />
+      <div className="page">
+        <div className="page-head">
+          <h1>Projects</h1>
+          <Link className="btn primary" to="/new">
+            <PlusIcon size={16} /> New project
+          </Link>
+        </div>
+        {error && <div className="error-banner">{error.message}</div>}
+        {data && data.length === 0 && (
+          <div className="card empty">
+            <b>No projects yet</b>
+            <span>Describe what you want built and the planner turns it into tasks for the team.</span>
+            <Link className="btn primary" to="/new">
+              Start a project
+            </Link>
+          </div>
+        )}
+        <ul className="project-grid plain">
+          {data?.map((p) => {
+            const s = STATUS[p.status];
+            const st = p.stats;
+            const pct = st.tasksTotal ? Math.round((st.tasksDone / st.tasksTotal) * 100) : 0;
+            const budgetPct = p.settings.weeklyBudgetUsd
+              ? Math.min(100, Math.round((st.spendThisWeekUsd / p.settings.weeklyBudgetUsd) * 100))
+              : 0;
+            return (
+              <li key={p.id} className="card project-card">
+                <div className="project-card-head">
+                  <Link to={`/projects/${p.id}/canvas`} className="project-name">
+                    {p.name}
+                  </Link>
+                  <Switch
+                    checked={p.running}
+                    onChange={(v) => setRunning(p, v)}
+                    label={`Agents running for ${p.name}`}
+                    showLabel={false}
+                    disabled={p.status !== 'active'}
+                  />
+                </div>
+                <div className="faint mono">{p.repo}</div>
+                <div className="project-badges">
+                  <span className={`pill tone-${s.tone}`}>{s.text}</span>
+                  {st.decisionsOpen > 0 && (
+                    <Link className="pill tone-attention" to={`/projects/${p.id}/decisions`}>
+                      {plural(st.decisionsOpen, 'decision')} waiting
+                    </Link>
+                  )}
+                  {p.status === 'active' && !p.running && <span className="pill tone-idle">Paused</span>}
+                </div>
+                <div className="meter" aria-label={`${st.tasksDone} of ${st.tasksTotal} tasks done`}>
+                  <span style={{ width: `${pct}%` }} />
+                </div>
+                <dl className="project-stats">
+                  <div>
+                    <dt>Tasks</dt>
+                    <dd>
+                      {st.tasksDone}/{st.tasksTotal} done
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Agents working</dt>
+                    <dd>{st.agentsWorking}</dd>
+                  </div>
+                  <div>
+                    <dt>This week</dt>
+                    <dd>
+                      {money(st.spendThisWeekUsd)} of {money(p.settings.weeklyBudgetUsd)}
+                      <span className="faint"> ({budgetPct}%)</span>
+                    </dd>
+                  </div>
+                  {st.currentMilestone && (
+                    <div>
+                      <dt>Milestone</dt>
+                      <dd>
+                        {st.currentMilestone.position}/{st.currentMilestone.total} ·{' '}
+                        {st.currentMilestone.title}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </>
   );
 }
