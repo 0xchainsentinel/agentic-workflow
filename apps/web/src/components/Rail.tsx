@@ -1,18 +1,35 @@
 import { NavLink } from 'react-router';
-import { BellIcon, FolderIcon, GearIcon, Logo, PlusIcon } from './icons';
+import { BellIcon, FolderIcon, GearIcon, Logo, NewProjectIcon } from './icons';
+import { ThemeToggle } from './ThemeToggle';
 
+const cls = ({ isActive }: { isActive: boolean }) => (isActive ? 'rail-item active' : 'rail-item');
+
+/**
+ * The app rail: a vertical bar on desktop, a bottom tab bar on phones.
+ *
+ * To add an item, use a NavLink with className={cls} or a `<button className="rail-item">`, holding
+ * a 20px icon and a `<span className="rail-tip" aria-hidden="true">Label</span>` (the hover/focus
+ * tooltip; give the item an aria-label too). A `<span className="dot" />` marks something waiting.
+ * A button shows as active with the `active` class, aria-pressed="true" or aria-expanded="true".
+ * Items before the `.spacer` sit at the top, items after it at the bottom.
+ */
 export function Rail({ decisionsWaiting }: { decisionsWaiting: number }) {
-  const cls = ({ isActive }: { isActive: boolean }) => (isActive ? 'active' : undefined);
   return (
     <nav className="rail" aria-label="App">
-      <NavLink to="/projects" className="logo" aria-label="Control Room home">
+      <NavLink to="/projects" className="rail-logo" aria-label="Control Room home">
         <Logo />
       </NavLink>
       <NavLink to="/projects" end className={cls} aria-label="All projects">
         <FolderIcon />
+        <span className="rail-tip" aria-hidden="true">
+          Projects
+        </span>
       </NavLink>
       <NavLink to="/new" className={cls} aria-label="New project">
-        <PlusIcon />
+        <NewProjectIcon />
+        <span className="rail-tip" aria-hidden="true">
+          New project
+        </span>
       </NavLink>
       <NavLink
         to="/decisions"
@@ -21,10 +38,17 @@ export function Rail({ decisionsWaiting }: { decisionsWaiting: number }) {
       >
         <BellIcon />
         {decisionsWaiting > 0 && <span className="dot" />}
+        <span className="rail-tip" aria-hidden="true">
+          {decisionsWaiting > 0 ? `Decisions · ${decisionsWaiting} waiting` : 'Decisions'}
+        </span>
       </NavLink>
       <span className="spacer" />
+      <ThemeToggle />
       <NavLink to="/settings" className={cls} aria-label="Settings">
         <GearIcon />
+        <span className="rail-tip" aria-hidden="true">
+          Settings
+        </span>
       </NavLink>
     </nav>
   );

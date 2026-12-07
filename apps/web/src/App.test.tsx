@@ -8,6 +8,8 @@ describe('App shell', () => {
     expect(await screen.findByRole('heading', { name: 'Projects' })).toBeInTheDocument();
     const rail = screen.getByRole('navigation', { name: 'App' });
     expect(within(rail).getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/new');
+    expect(within(rail).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+    expect(within(rail).getByRole('button', { name: /^Theme:/ })).toBeInTheDocument();
   });
 
   it('shows project tabs with the active one marked', async () => {
