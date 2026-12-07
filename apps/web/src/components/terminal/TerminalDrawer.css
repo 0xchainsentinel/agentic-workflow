@@ -231,4 +231,10 @@ body.term-resizing {
   .term-drawer.maximised {
     top: 0;
   }
+  .term-header {
+    gap: 6px;
+  }
+  .term-long {
+    display: none;
+  }
 }

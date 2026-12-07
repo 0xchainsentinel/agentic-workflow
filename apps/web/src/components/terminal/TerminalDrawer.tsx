@@ -217,19 +217,23 @@ export function TerminalDrawer({ open, onOpenChange, onDockedHeight }: TerminalD
             type="button"
             className="term-btn"
             disabled={!enabled}
+            aria-label="Sign in to Claude"
             title="Opens Claude Code in a new tab; then type /login"
             onClick={() => signIn('Claude sign-in', 'claude')}
           >
-            Sign in to Claude
+            <span className="term-long">Sign in to </span>
+            Claude
           </button>
           <button
             type="button"
             className="term-btn"
             disabled={!enabled}
+            aria-label="Sign in to Codex"
             title="Runs codex login in a new tab"
             onClick={() => signIn('Codex sign-in', 'codex login')}
           >
-            Sign in to Codex
+            <span className="term-long">Sign in to </span>
+            Codex
           </button>
           <button
             type="button"
