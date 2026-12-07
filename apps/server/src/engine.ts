@@ -41,6 +41,27 @@ export function createEngine(
     },
     onProjectResumed: () => dispatcher.kick(),
     createIssueForTask: (taskId) => tracker.publishTask(taskId),
+    cancelTask: async (taskId) => {
+      const task = store.getTask(taskId)!;
+      const project = store.getProject(task.projectId)!;
+      for (const d of store.listDecisions({ projectId: project.id, status: 'open' })) {
+        if (d.taskId === task.id) store.cancelDecision(d.id);
+      }
+      for (const a of store.listAgents(project.id)) {
+        if (a.currentTaskId === task.id && a.status === 'waiting') {
+          store.updateAgent(a.id, { status: 'idle', currentTaskId: null, activity: '' });
+        }
+      }
+      if (task.prNumber) await github.closePullRequest(project.repo, task.prNumber).catch(() => undefined);
+      await tracker.setStatus(task.id, 'cancelled', { resumeStatus: null });
+      store.addEvent({
+        projectId: project.id,
+        taskId: task.id,
+        type: 'task.cancelled',
+        message: `You cancelled ${task.title}`,
+      });
+      dispatcher.kick();
+    },
   };
 
   return {

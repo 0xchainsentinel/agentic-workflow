@@ -66,6 +66,12 @@ const createTaskBody = z.object({
   milestoneId: z.string().nullable().default(null),
 });
 
+const editTaskBody = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  body: z.string().max(20000).optional(),
+  acceptanceCriteria: z.array(z.string().max(500)).max(30).optional(),
+});
+
 const answerBody = z.object({
   optionIndex: z.number().int().min(0),
   note: z.string().max(5000).default(''),
@@ -216,6 +222,36 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get<{ Params: { id: string } }>('/api/tasks/:id', async (req, reply) => {
     const task = store.getTask(req.params.id);
     return task ?? notFound(reply, 'Task');
+  });
+
+  // Plan review: edit or drop tasks before they become GitHub issues.
+  app.patch<{ Params: { id: string } }>('/api/tasks/:id', async (req, reply) => {
+    const task = store.getTask(req.params.id);
+    if (!task) return notFound(reply, 'Task');
+    if (task.status !== 'draft') return reply.code(409).send({ error: 'Only planned tasks can be edited' });
+    return store.updateTask(task.id, editTaskBody.parse(req.body));
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/tasks/:id', async (req, reply) => {
+    const task = store.getTask(req.params.id);
+    if (!task) return notFound(reply, 'Task');
+    if (task.status !== 'draft') return reply.code(409).send({ error: 'Only planned tasks can be removed' });
+    store.deleteTask(task.id);
+    for (const other of store.listTasks(task.projectId)) {
+      if (other.dependsOn.includes(task.id))
+        store.updateTask(other.id, { dependsOn: other.dependsOn.filter((d) => d !== task.id) });
+    }
+    return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/cancel', async (req, reply) => {
+    const task = store.getTask(req.params.id);
+    if (!task) return notFound(reply, 'Task');
+    if (!['ready', 'waiting'].includes(task.status))
+      return reply.code(409).send({ error: 'Only queued tasks or tasks waiting on you can be cancelled' });
+    if (!hooks.cancelTask) return reply.code(501).send({ error: 'Not available' });
+    await hooks.cancelTask(task.id);
+    return store.getTask(task.id);
   });
 
   /* ---------- decisions ---------- */

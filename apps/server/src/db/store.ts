@@ -337,6 +337,10 @@ export class Store {
 
   /* ---------------- tasks ---------------- */
 
+  deleteTask(id: string): void {
+    this.db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+  }
+
   createTask(input: NewTask): Task {
     const id = newId('tsk');
     const now = nowIso();
