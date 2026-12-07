@@ -1,6 +1,9 @@
-/** What the app needs from GitHub. Implemented by OctokitGitHub (live) and FakeGitHub (offline). */
+/**
+ * What the app needs from GitHub. Implemented by OctokitGitHub (live), FakeGitHub (offline) and
+ * LocalGitHub (a repository directory on this machine); RoutingGitHub picks one per `repo`.
+ */
 export interface GitHubClient {
-  readonly mode: 'live' | 'fake';
+  readonly mode: 'live' | 'fake' | 'local';
   /** URL git can clone/push with (token embedded for live private repos). Never logged. */
   cloneUrl(repo: string): Promise<string>;
   getRepo(repo: string): Promise<{ defaultBranch: string; url: string }>;
