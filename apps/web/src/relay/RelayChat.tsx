@@ -5,6 +5,7 @@ import { useProject } from '../layouts/ProjectLayout';
 import { CloseIcon, Spinner } from '../components/icons';
 import { api } from '../lib/api';
 import { NO_REPLY_HINT_MS, projectRelayUrl } from './api';
+import { CopyButton } from './CopyButton';
 import { Markdown } from './markdown';
 
 interface Props {
@@ -78,15 +79,18 @@ function ChatPane({ relay, pending, now, onChange, base }: Props) {
   const messages = relay.messages;
   const count = messages.length + (sending ? 1 : 0) + (chatPending ? 1 : 0);
 
-  // Keep the newest message in view. On phones the page scrolls instead of the thread.
+  // Keep the newest message in view. On phones the whole page scrolls instead of the thread; there
+  // it only follows new messages, so opening the tab still shows the status and any error first.
+  const seen = useRef(false);
   useLayoutEffect(() => {
     const thread = threadRef.current;
     if (!thread) return;
     if (thread.scrollHeight > thread.clientHeight) thread.scrollTop = thread.scrollHeight;
-    else {
+    else if (seen.current) {
       const page = thread.closest('.relay-page');
       if (page && page.scrollHeight > page.clientHeight) page.scrollTop = page.scrollHeight;
     }
+    seen.current = true;
   }, [count]);
 
   const start = async () => {
@@ -133,7 +137,7 @@ function ChatPane({ relay, pending, now, onChange, base }: Props) {
         <h2 id="relay-chat-title" className="relay-pane-title">
           Planning chat
         </h2>
-        <Finalise relay={relay} onChange={onChange} />
+        {relay.started && <Finalise relay={relay} onChange={onChange} />}
       </div>
       <PlanState relay={relay} pending={pending} now={now} base={base} />
 
@@ -182,7 +186,7 @@ function ChatPane({ relay, pending, now, onChange, base }: Props) {
             )}
           </ol>
         )}
-        {chatPending && <Replying request={chatPending} now={now} />}
+        {chatPending && <Replying request={chatPending} now={now} setupPrompt={relay.setupPrompt} />}
       </div>
 
       <form className="relay-composer" onSubmit={send}>
@@ -241,7 +245,7 @@ function Message({ m, now }: { m: RelayMessage; now: Date }) {
   );
 }
 
-function Replying({ request, now }: { request: RelayRequest; now: Date }) {
+function Replying({ request, now, setupPrompt }: { request: RelayRequest; now: Date; setupPrompt: string }) {
   const late = now.getTime() - new Date(request.createdAt).getTime() > NO_REPLY_HINT_MS;
   return (
     <div className={`relay-replying${late ? ' late' : ''}`} role="status">
@@ -256,10 +260,13 @@ function Replying({ request, now }: { request: RelayRequest; now: Date }) {
         </span>
       </div>
       {late && (
-        <p className="relay-hint">
-          No reply yet. Is the Claude session open? Copy the setup prompt under <b>Connect Claude</b> to start
-          a new one; it picks up every unanswered request.
-        </p>
+        <div className="relay-hint">
+          <p>
+            <b>No reply yet. Is the Claude session open?</b> Copy the setup prompt to start a new one in
+            Claude Code on the web. It picks up every unanswered request.
+          </p>
+          <CopyButton text={setupPrompt} label="Copy setup prompt" />
+        </div>
       )}
     </div>
   );

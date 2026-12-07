@@ -49,7 +49,7 @@ describe('Project Claude page', () => {
     expect(await screen.findByText('Not started')).toBeInTheDocument();
     expect(screen.getByText(/creates the branch/)).toHaveTextContent('control-room/relay');
     expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Finalise plan' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Finalise plan' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start relay' }));
     expect(await screen.findByRole('link', { name: /PR #7/ })).toHaveAttribute(
@@ -157,6 +157,7 @@ describe('Project Claude page', () => {
       }),
     );
     expect(await screen.findByText(/No reply yet. Is the Claude session open/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy setup prompt' })).toBeInTheDocument();
     expect(screen.getByText('No reply for 4 min')).toBeInTheDocument();
 
     const pending = screen.getByRole('button', { name: /2 waiting on Claude/ });

@@ -109,7 +109,8 @@ function StatusStrip({ relay, pending, now }: { relay: ProjectRelay; pending: Re
 function PendingMenu({ pending, now }: { pending: RelayRequest[]; now: Date }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const agents = pending.filter((r) => r.kind !== 'chat').length;
+  // Requests from agents at work (not the planning conversation).
+  const agents = pending.filter((r) => r.kind !== 'chat' && r.kind !== 'plan').length;
 
   useEffect(() => {
     if (!open) return;

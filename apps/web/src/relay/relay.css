@@ -448,7 +448,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px 12px;
-  margin: 12px 20px 0;
+  margin: 12px 20px 4px;
   padding: 10px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -458,6 +458,7 @@
 
 .relay-banner .grow {
   flex: 1 1 220px;
+  font-size: 13px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -615,8 +616,12 @@
 }
 
 .relay-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
   margin: 10px 0 0;
-  padding: 10px 12px;
+  padding: 10px 10px 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--review-border);
   background: var(--review-bg);
@@ -624,8 +629,14 @@
   line-height: 1.5;
 }
 
+.relay-hint p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
 .relay-hint b {
   color: inherit;
+  font-weight: 600;
 }
 
 /* Composer */
@@ -762,6 +773,18 @@
   padding-left: 22px;
 }
 
+.md ul {
+  list-style: disc;
+}
+
+.md ul ul {
+  list-style: circle;
+}
+
+.md ol {
+  list-style: decimal;
+}
+
 .md li + li {
   margin-top: 3px;
 }
@@ -860,6 +883,11 @@
   vertical-align: top;
 }
 
+.md td code,
+.md th code {
+  white-space: nowrap;
+}
+
 .md th {
   background: var(--surface-hover);
   font-weight: 600;
@@ -920,6 +948,10 @@
     grid-template-columns: minmax(0, 1fr);
     padding-left: 20px;
   }
+  /* The toggle already names the pane. */
+  .relay-arch .relay-pane-title {
+    display: none;
+  }
 }
 
 /* Phones: the whole tab scrolls; the composer sticks to the bottom. */
@@ -944,6 +976,10 @@
   .relay-thread {
     flex: 1;
     padding: 16px 16px 8px;
+  }
+  .relay-empty,
+  .relay-start {
+    margin: 24px auto;
   }
   .relay-strip {
     padding: 8px 16px;
@@ -977,7 +1013,7 @@
     padding-left: 16px;
   }
   .relay-banner {
-    margin: 12px 16px 0;
+    margin: 12px 16px 4px;
   }
   .relay-composer {
     position: sticky;
