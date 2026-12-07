@@ -922,3 +922,167 @@ select {
 .react-flow__node {
   pointer-events: all;
 }
+
+/* ---------- New project ---------- */
+.new-project {
+  flex: 1;
+  min-height: calc(100vh - 56px);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 72px 24px;
+}
+
+.new-project-form {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.new-project-form h1 {
+  margin: 0;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.center {
+  text-align: center;
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.brief-box {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brief-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  line-height: 1.6;
+  font-size: 14px;
+  resize: vertical;
+  min-height: 140px;
+}
+
+.brief-input:focus-visible {
+  outline: none;
+}
+
+.brief-box:focus-within {
+  border-color: var(--accent);
+}
+
+.brief-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.repo-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.repo-field input {
+  border: 0;
+  background: transparent;
+  width: 190px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.repo-field input:focus-visible {
+  outline: none;
+}
+
+.repo-field:focus-within {
+  border-color: var(--accent);
+}
+
+.repo-field input[aria-invalid='true'] {
+  color: var(--attention-fg);
+}
+
+.attachments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attachments li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 999px;
+  background: var(--node);
+  font-size: 12px;
+}
+
+.attachments button {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rules {
+  padding: 0 4px;
+}
+
+.rules summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.rules-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0 0;
+}
+
+.rules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.templates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}

@@ -1,0 +1,90 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Project } from '@control-room/shared';
+import type { GitHubClient } from '../github';
+import { git, slugify } from '../lib/git';
+
+/**
+ * Local git state for a project, under DATA_DIR/repos/<projectId>/:
+ *   main/        clone tracking the base branch (planner context, worktree source)
+ *   wt/<branch>/ one git worktree per task branch, so developers work in parallel
+ */
+export class Workspace {
+  constructor(
+    private dataDir: string,
+    private github: GitHubClient,
+  ) {}
+
+  private root(projectId: string) {
+    return path.join(this.dataDir, 'repos', projectId);
+  }
+
+  mainDir(projectId: string) {
+    return path.join(this.root(projectId), 'main');
+  }
+
+  /** Clones the repo (first time) or fast-forwards the main checkout to origin/<base>. */
+  async sync(project: Project): Promise<string> {
+    const dir = this.mainDir(project.id);
+    const url = await this.github.cloneUrl(project.repo);
+    if (!fs.existsSync(path.join(dir, '.git'))) {
+      fs.mkdirSync(path.dirname(dir), { recursive: true });
+      await git(['clone', '--quiet', url, dir]);
+    } else {
+      await git(['remote', 'set-url', 'origin', url], dir);
+    }
+    await git(['fetch', '--quiet', '--prune', 'origin'], dir);
+    await git(
+      ['checkout', '--quiet', '--force', '-B', project.baseBranch, `origin/${project.baseBranch}`],
+      dir,
+    );
+    await git(['clean', '-fdq'], dir);
+    return dir;
+  }
+
+  branchName(issueNumber: number | null, title: string) {
+    return `task/${issueNumber ?? 'x'}-${slugify(title, 40)}`;
+  }
+
+  /**
+   * Fresh worktree for `branch`. Continues the remote branch if it exists (fix rounds),
+   * otherwise starts from origin/<base>.
+   */
+  async worktree(project: Project, branch: string): Promise<string> {
+    const main = await this.sync(project);
+    const dir = path.join(this.root(project.id), 'wt', branch.replace(/[^A-Za-z0-9._-]+/g, '_'));
+    await this.removeWorktree(project, dir);
+    const remoteHas = (await git(['ls-remote', '--heads', 'origin', branch], main)) !== '';
+    if (remoteHas) await git(['fetch', '--quiet', 'origin', `${branch}:refs/remotes/origin/${branch}`], main);
+    const from = remoteHas ? `origin/${branch}` : `origin/${project.baseBranch}`;
+    await git(['worktree', 'add', '--quiet', '--force', '-B', branch, dir, from], main);
+    return dir;
+  }
+
+  async removeWorktree(project: Project, dir: string) {
+    const main = this.mainDir(project.id);
+    if (fs.existsSync(dir)) {
+      await git(['worktree', 'remove', '--force', dir], main).catch(() =>
+        fs.rmSync(dir, { recursive: true, force: true }),
+      );
+    }
+    if (fs.existsSync(main)) await git(['worktree', 'prune'], main).catch(() => undefined);
+  }
+
+  /** Commits everything in the worktree and pushes the branch. Returns false if there was nothing to commit. */
+  async commitAndPush(dir: string, branch: string, message: string): Promise<boolean> {
+    await git(['add', '-A'], dir);
+    const status = await git(['status', '--porcelain'], dir);
+    const ahead = await git(['rev-list', '--count', `@{u}..HEAD`], dir).catch(() => '1');
+    if (status) await git(['commit', '--quiet', '-m', message], dir);
+    else if (ahead === '0') return false;
+    await git(['push', '--quiet', '-u', 'origin', `HEAD:refs/heads/${branch}`], dir);
+    return true;
+  }
+
+  /** Diff of the worktree branch against the base, for the reviewer. */
+  async diff(dir: string, base: string, maxBytes = 200_000): Promise<string> {
+    const d = await git(['diff', `origin/${base}...HEAD`], dir);
+    return d.length > maxBytes ? d.slice(0, maxBytes) + '\n\n[diff truncated]' : d;
+  }
+}
