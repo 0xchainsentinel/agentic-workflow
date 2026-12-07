@@ -43,11 +43,19 @@ export class FakeGitHub implements GitHubClient {
     return this.bare(repo).replace(/\.git$/, '.json');
   }
 
+  private cache = new Map<string, FakeRepoState>();
+
+  /** One shared state object per repo, so concurrent agents never save stale copies. */
   private load(repo: string): FakeRepoState {
-    const f = this.stateFile(repo);
-    return fs.existsSync(f)
-      ? (JSON.parse(fs.readFileSync(f, 'utf8')) as FakeRepoState)
-      : { next: 1, issues: [] };
+    let state = this.cache.get(repo);
+    if (!state) {
+      const f = this.stateFile(repo);
+      state = fs.existsSync(f)
+        ? (JSON.parse(fs.readFileSync(f, 'utf8')) as FakeRepoState)
+        : { next: 1, issues: [] };
+      this.cache.set(repo, state);
+    }
+    return state;
   }
 
   private save(repo: string, s: FakeRepoState) {

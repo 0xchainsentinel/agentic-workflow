@@ -1,0 +1,172 @@
+import { startOfWeek, type Agent, type Project, type Task } from '@control-room/shared';
+import type { Pipeline } from '../agents/pipeline';
+import type { AgentRunner } from '../agents/runner';
+import type { Store } from '../db/store';
+import type { MergeGate } from './merge-gate';
+
+/**
+ * The server loop. Every few seconds, for each running project it:
+ *  - hands unblocked `ready` tasks to free developers (up to max concurrency),
+ *  - gives the oldest PR in QA to the QA agent and the oldest in review to the reviewer,
+ *  - stops starting work once the weekly budget is spent,
+ *  - marks the project done when every task is done.
+ * Pausing a project lets running turns finish and starts nothing new.
+ */
+export class Dispatcher {
+  private timer: NodeJS.Timeout | null = null;
+  private ticking = false;
+  private busy = new Map<string, Promise<void>>();
+  private budgetWarned = new Set<string>();
+
+  constructor(
+    private store: Store,
+    private runner: AgentRunner,
+    private pipeline: Pipeline,
+    private gate: MergeGate,
+    private intervalMs: number,
+  ) {}
+
+  start() {
+    this.recover();
+    this.timer = setInterval(() => void this.tick(), this.intervalMs);
+    void this.tick();
+  }
+
+  async stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.runner.cancelAll();
+    await Promise.allSettled([...this.busy.values()]);
+  }
+
+  /** Runs a tick soon (after a decision, resume, plan approval). */
+  kick() {
+    setTimeout(() => void this.tick(), 50);
+  }
+
+  /** Waits for all work started so far (tests). */
+  async idle() {
+    while (this.busy.size) await Promise.allSettled([...this.busy.values()]);
+  }
+
+  /** After a restart nothing is really running: reset agents and requeue interrupted work. */
+  recover() {
+    for (const p of this.store.listProjects()) {
+      for (const a of this.store.listAgents(p.id)) {
+        if (a.status === 'working' || a.status === 'error') {
+          this.store.updateAgent(a.id, { status: 'idle', currentTaskId: null, activity: '' });
+        }
+      }
+      for (const t of this.store.listTasks(p.id)) {
+        if (t.status === 'coding') this.store.updateTask(t.id, { status: 'ready' });
+      }
+    }
+  }
+
+  async tick() {
+    if (this.ticking) return;
+    this.ticking = true;
+    try {
+      for (const p of this.store.listProjects()) {
+        try {
+          await this.dispatch(p);
+        } catch (e) {
+          console.error(`dispatch ${p.id}:`, e);
+        }
+      }
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  isBusy(agentId: string) {
+    return this.busy.has(agentId);
+  }
+
+  private launch(agent: Agent, work: () => Promise<void>) {
+    const p = work()
+      .catch((e) => console.error(`${agent.name}:`, e))
+      .finally(() => {
+        this.busy.delete(agent.id);
+        this.kick();
+      });
+    this.busy.set(agent.id, p);
+  }
+
+  async dispatch(project: Project) {
+    if (!project.running || project.status !== 'active') return;
+    await this.gate.recheck(project.id);
+
+    const tasks = this.store.listTasks(project.id);
+    const agents = this.store.listAgents(project.id);
+    const live = tasks.filter((t) => t.status !== 'draft' && t.status !== 'cancelled');
+    if (live.length && live.every((t) => t.status === 'done') && !agents.some((a) => this.busy.has(a.id))) {
+      this.store.updateProject(project.id, { status: 'done', running: false });
+      this.store.addEvent({
+        projectId: project.id,
+        type: 'project.done',
+        message: `All ${live.length} tasks are merged`,
+      });
+      return;
+    }
+
+    if (this.runner.remainingBudget(project) <= 0) {
+      const key = `${project.id}:${startOfWeek().toISOString()}`;
+      if (!this.budgetWarned.has(key)) {
+        this.budgetWarned.add(key);
+        this.store.addEvent({
+          projectId: project.id,
+          type: 'budget.reached',
+          message: `Weekly budget of $${project.settings.weeklyBudgetUsd} reached; no new work starts until next week or you raise it`,
+        });
+      }
+      return;
+    }
+
+    const free = (a: Agent) => !this.busy.has(a.id) && a.status !== 'error';
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const msPos = new Map(this.store.listMilestones(project.id).map((m) => [m.id, m.position]));
+
+    // Developers
+    const devs = agents.filter((a) => a.role === 'developer');
+    let slots = project.settings.maxConcurrency - devs.filter((d) => this.busy.has(d.id)).length;
+    const freeDevs = devs.filter(free);
+    const ready = tasks
+      .filter(
+        (t) =>
+          t.status === 'ready' &&
+          t.dependsOn.every(
+            (d) => byId.get(d)?.status === 'done' || byId.get(d)?.status === 'cancelled' || !byId.has(d),
+          ),
+      )
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.prNumber)) - Number(Boolean(a.prNumber)) || // rework first
+          (msPos.get(a.milestoneId ?? '') ?? 99) - (msPos.get(b.milestoneId ?? '') ?? 99) ||
+          a.createdAt.localeCompare(b.createdAt),
+      );
+    for (const task of ready) {
+      if (slots <= 0 || freeDevs.length === 0) break;
+      const i = Math.max(
+        0,
+        freeDevs.findIndex((d) => d.id === task.assigneeId),
+      );
+      const dev = freeDevs.splice(i, 1)[0]!;
+      slots--;
+      this.launch(dev, () => this.pipeline.develop(dev, task));
+    }
+
+    // QA and review: one PR at a time each, oldest first.
+    const oldest = (status: Task['status']) =>
+      tasks
+        .filter((t) => t.status === status && !this.gate.pending.has(t.id))
+        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0];
+    const qa = agents.find((a) => a.role === 'qa');
+    const qaTask = oldest('qa');
+    if (qa && qaTask && free(qa)) this.launch(qa, () => this.pipeline.test(qa, qaTask));
+    const reviewer = agents.find((a) => a.role === 'reviewer');
+    const reviewTask = oldest('review');
+    if (reviewer && reviewTask && free(reviewer))
+      this.launch(reviewer, () => this.pipeline.review(reviewer, reviewTask));
+  }
+}
