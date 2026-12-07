@@ -6,6 +6,7 @@ import { createProviders, type ProviderRegistry } from './providers';
 import { AgentRunner } from './agents/runner';
 import { Planner } from './agents/planner';
 import { Workspace } from './agents/workspace';
+import { Pipeline } from './agents/pipeline';
 
 /** Wires the workflow together. Tests pass their own GitHub client and providers. */
 export function createEngine(
@@ -19,6 +20,7 @@ export function createEngine(
   const workspace = new Workspace(config.dataDir, github);
   const runner = new AgentRunner(store, providers, config);
   const planner = new Planner(store, runner, workspace, tracker);
+  const pipeline = new Pipeline(store, runner, workspace, tracker, github);
 
   const hooks: EngineHooks = {
     generatePlan: (projectId) => planner.generate(projectId),
@@ -33,6 +35,7 @@ export function createEngine(
     workspace,
     runner,
     planner,
+    pipeline,
     start() {},
     async stop() {
       runner.cancelAll();
