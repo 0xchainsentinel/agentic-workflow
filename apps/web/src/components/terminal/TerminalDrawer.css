@@ -1,0 +1,234 @@
+/* Terminal drawer: a bottom panel next to the rail. Colours come from the theme variables. */
+
+.app.terminal-docked .main {
+  padding-bottom: var(--terminal-docked-height, 0px);
+}
+
+.app.terminal-docked .toast {
+  bottom: calc(var(--terminal-docked-height, 0px) + 20px);
+}
+
+.term-drawer {
+  position: fixed;
+  left: var(--rail-width, 56px);
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-height: 38px;
+  background: var(--bg);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 18%);
+  color: var(--text);
+}
+
+.term-drawer[hidden],
+.term-drawer [hidden] {
+  display: none !important;
+}
+
+.term-drawer.collapsed {
+  height: 38px;
+}
+
+.term-drawer.maximised {
+  top: 0;
+}
+
+.term-resize {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: ns-resize;
+  z-index: 1;
+}
+
+.term-resize:hover,
+.term-resize:focus-visible {
+  outline: none;
+  background: linear-gradient(transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+}
+
+body.term-resizing {
+  cursor: ns-resize;
+  user-select: none;
+}
+
+.term-header {
+  flex: none;
+  height: 37px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.term-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.term-tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.term-tab:hover {
+  background: var(--surface-hover);
+}
+
+.term-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.term-tab [role='tab'] {
+  height: 100%;
+  padding: 0 4px 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.term-tab .term-icon {
+  width: 22px;
+  height: 22px;
+  margin-right: 3px;
+}
+
+.term-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.term-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.term-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.term-btn:disabled,
+.term-icon:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.term-icon {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.term-icon:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.term-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.term-panel,
+.term-view {
+  position: absolute;
+  inset: 0;
+}
+
+.term-screen {
+  position: absolute;
+  inset: 6px 4px 4px 10px;
+}
+
+.term-screen .xterm {
+  height: 100%;
+}
+
+.term-screen .xterm-viewport {
+  /* Use the theme background, not xterm's default, behind short output. */
+  background-color: var(--bg) !important;
+}
+
+.term-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 24px);
+  padding: 8px 10px 8px 14px;
+  background: var(--panel);
+  border: 1px solid var(--attention-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  font-size: 13px;
+}
+
+.term-message {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.term-message p {
+  margin: 0 0 6px;
+}
+
+.term-message strong {
+  color: var(--text);
+}
+
+/* Phones: the rail is a bottom tab bar, so the drawer spans the width and sits above it. */
+@media (max-width: 720px) {
+  .term-drawer {
+    left: 0;
+    bottom: calc(57px + env(safe-area-inset-bottom));
+  }
+  .term-drawer.maximised {
+    top: 0;
+  }
+}

@@ -6,10 +6,14 @@ import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import type { AppContext } from './context';
 import { apiRoutes } from './routes/api';
+import { terminalRoutes, type TerminalOptions } from './routes/terminal';
 
 const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 
-export async function buildApp(ctx: AppContext, opts: { serveWeb?: boolean } = {}) {
+export async function buildApp(
+  ctx: AppContext,
+  opts: { serveWeb?: boolean; terminal?: TerminalOptions } = {},
+) {
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -24,6 +28,7 @@ export async function buildApp(ctx: AppContext, opts: { serveWeb?: boolean } = {
   });
 
   await app.register(async (api) => apiRoutes(api, ctx));
+  await app.register(async (api) => terminalRoutes(api, ctx, opts.terminal));
 
   if (opts.serveWeb && fs.existsSync(webDist)) {
     await app.register(fastifyStatic, { root: webDist, wildcard: false });

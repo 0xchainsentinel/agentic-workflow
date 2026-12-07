@@ -9,7 +9,9 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     proxy: {
-      '/api': { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false },
+      // ws: the terminal's WebSocket (/api/terminal). Host and Origin pass through unchanged so the
+      // server's loopback checks see the browser's values.
+      '/api': { target: `http://127.0.0.1:${serverPort}`, changeOrigin: false, ws: true },
     },
   },
   test: {

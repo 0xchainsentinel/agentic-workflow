@@ -1,6 +1,8 @@
 import { NavLink } from 'react-router';
 import { BellIcon, FolderIcon, GearIcon, Logo, NewProjectIcon } from './icons';
 import { ThemeToggle } from './ThemeToggle';
+import { TerminalIcon } from './terminal/icons';
+import { TERMINAL_DRAWER_ID } from './terminal/TerminalDrawer';
 
 const cls = ({ isActive }: { isActive: boolean }) => (isActive ? 'rail-item active' : 'rail-item');
 
@@ -13,7 +15,15 @@ const cls = ({ isActive }: { isActive: boolean }) => (isActive ? 'rail-item acti
  * A button shows as active with the `active` class, aria-pressed="true" or aria-expanded="true".
  * Items before the `.spacer` sit at the top, items after it at the bottom.
  */
-export function Rail({ decisionsWaiting }: { decisionsWaiting: number }) {
+export function Rail({
+  decisionsWaiting,
+  terminalOpen = false,
+  onToggleTerminal,
+}: {
+  decisionsWaiting: number;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
+}) {
   return (
     <nav className="rail" aria-label="App">
       <NavLink to="/projects" className="rail-logo" aria-label="Control Room home">
@@ -42,6 +52,22 @@ export function Rail({ decisionsWaiting }: { decisionsWaiting: number }) {
           {decisionsWaiting > 0 ? `Decisions · ${decisionsWaiting} waiting` : 'Decisions'}
         </span>
       </NavLink>
+      {onToggleTerminal && (
+        <button
+          type="button"
+          className={`rail-item${terminalOpen ? ' active' : ''}`}
+          aria-label="Terminal"
+          aria-expanded={terminalOpen}
+          aria-controls={terminalOpen ? TERMINAL_DRAWER_ID : undefined}
+          aria-keyshortcuts="Control+`"
+          onClick={onToggleTerminal}
+        >
+          <TerminalIcon />
+          <span className="rail-tip" aria-hidden="true">
+            Terminal · Ctrl+`
+          </span>
+        </button>
+      )}
       <span className="spacer" />
       <ThemeToggle />
       <NavLink to="/settings" className={cls} aria-label="Settings">

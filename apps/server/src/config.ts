@@ -17,9 +17,18 @@ const schema = z.object({
   DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   /** `1` seeds a sample project on first start when the database is empty. */
   DEMO_SEED: z.enum(['0', '1']).default('0'),
+  /**
+   * The web terminal (a shell on this machine, over a WebSocket). Empty: on only while HOST is a
+   * loopback address. `1`: on even when HOST is not loopback (anyone who can reach the port gets a
+   * shell; there is no login). `0`: always off.
+   */
+  ENABLE_TERMINAL: z.enum(['', '0', '1']).default(''),
 });
 
 export type Config = z.infer<typeof schema> & { dataDir: string; dbPath: string };
+
+/** Kept out of every child process: agent commands and the web terminal. */
+export const SECRET_ENV_VARS = ['GITHUB_TOKEN', 'TELEGRAM_BOT_TOKEN'] as const;
 
 /** The repository root, where `.env` lives and relative paths in it are resolved from. */
 export const ROOT_DIR = path.resolve(import.meta.dirname, '../../..');
@@ -33,7 +42,7 @@ export function loadEnv(): Config {
   const file = path.join(ROOT_DIR, '.env');
   if (fs.existsSync(file)) process.loadEnvFile(file);
   const config = loadConfig(process.env, ROOT_DIR);
-  for (const secret of ['GITHUB_TOKEN', 'TELEGRAM_BOT_TOKEN']) delete process.env[secret];
+  for (const secret of SECRET_ENV_VARS) delete process.env[secret];
   return config;
 }
 
