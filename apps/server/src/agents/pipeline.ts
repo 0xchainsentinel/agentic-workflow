@@ -1,0 +1,456 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { duration, type Agent, type DecisionOption, type Project, type Task } from '@control-room/shared';
+import type { Store } from '../db/store';
+import type { GitHubClient, Tracker } from '../github';
+import { runCommand } from '../lib/shell';
+import { developerSchema, parseOutput, qaSchema, reviewSchema, type ReviewOutput } from './output';
+import {
+  DEFAULT_CHECKLIST,
+  DEVELOPER_SYSTEM,
+  QA_SYSTEM,
+  REVIEWER_SYSTEM,
+  developerPrompt,
+  qaPrompt,
+  reviewerPrompt,
+} from './prompts';
+import { BudgetExceededError, type AgentRunner } from './runner';
+import type { Workspace } from './workspace';
+
+const MAX_FAILURES = 3;
+
+const ref = (t: Task) => (t.prNumber ? `PR #${t.prNumber}` : `#${t.issueNumber ?? '?'}`);
+
+/** Called when the reviewer approves; the merge gate decides what happens next. */
+export type ApprovalHandler = (task: Task, review: ReviewOutput) => Promise<void>;
+
+/**
+ * What each role does with a task:
+ *   developer: ready → coding → (PR) → qa      | asks you → waiting
+ *   QA:        qa → review                      | fails → back to the developer
+ *   reviewer:  review → merge gate              | changes requested → back to the developer
+ */
+export class Pipeline {
+  private failures = new Map<string, number>();
+  onApproved: ApprovalHandler = async () => {};
+
+  constructor(
+    private store: Store,
+    private runner: AgentRunner,
+    private workspace: Workspace,
+    private tracker: Tracker,
+    private github: GitHubClient,
+  ) {}
+
+  /* ------------------------------ developer ------------------------------ */
+
+  async develop(agent: Agent, task: Task): Promise<void> {
+    const project = this.store.getProject(task.projectId)!;
+    const branch = task.branch ?? this.workspace.branchName(task.issueNumber, task.title);
+    const started = new Date().toISOString();
+    task = await this.tracker.setStatus(task.id, 'coding', {
+      assigneeId: agent.id,
+      branch,
+      resumeStatus: null,
+    });
+    this.store.resetTimelineAfter(task.id, 'Coding');
+    this.store.addTimeline(task.id, 'Coding', `${agent.name} started`);
+    this.store.updateAgent(agent.id, {
+      status: 'working',
+      currentTaskId: task.id,
+      activity: `${ref(task)} ${task.title}`,
+    });
+    this.addFocus(agent, task);
+    this.store.addEvent({
+      projectId: project.id,
+      agentId: agent.id,
+      taskId: task.id,
+      type: 'task.started',
+      message: `${agent.name} started ${ref(task)} ${task.title}`,
+    });
+
+    let dir: string | null = null;
+    try {
+      dir = await this.workspace.worktree(project, branch);
+      if (task.prNumber && (await this.workspace.mergeBase(dir, project.baseBranch)) === 'conflict') {
+        task = this.store.updateTask(task.id, {
+          notes: [
+            ...task.notes,
+            `The branch conflicts with ${project.baseBranch}; resolve the merge conflicts (files with conflict markers) first.`,
+          ],
+        });
+      }
+      await this.setup(project, dir, agent);
+      const deps = task.dependsOn.map((id) => this.store.getTask(id)).filter((t): t is Task => Boolean(t));
+      const result = await this.runner.run(agent, {
+        taskId: task.id,
+        systemPrompt: DEVELOPER_SYSTEM,
+        prompt: developerPrompt(project, task, deps),
+        cwd: dir,
+        access: 'write',
+        activity: `${ref(task)} ${task.title}`,
+      });
+      const out = parseOutput(developerSchema, result.text);
+
+      if (out.status === 'needs_decision') {
+        // Keep the work so far, ask, and move on to other work.
+        await this.workspace
+          .commitAndPush(dir, branch, `WIP #${task.issueNumber}: ${task.title}`)
+          .catch(() => false);
+        this.store.addTimeline(task.id, 'Coding', `${agent.name} paused: needs your decision`);
+        await this.tracker.setStatus(task.id, 'waiting', { resumeStatus: 'ready' });
+        this.store.createDecision({
+          projectId: project.id,
+          taskId: task.id,
+          agentId: agent.id,
+          kind: 'question',
+          from: agent.name,
+          ref: `task #${task.issueNumber}`,
+          title: out.question,
+          context: out.context,
+          options: out.options.map((o) => ({ ...o, action: 'answer' as const })),
+          recommended:
+            out.recommendation !== null && out.recommendation < out.options.length
+              ? out.recommendation
+              : null,
+        });
+        await this.tracker.comment(
+          task.id,
+          `**${agent.name} needs a decision:** ${out.question}\n\n${out.context}\n\n${out.options.map((o, i) => `${i + 1}. **${o.label}** — ${o.detail}`).join('\n')}`,
+        );
+        this.free(agent);
+        return;
+      }
+
+      const pushed = await this.workspace.commitAndPush(
+        dir,
+        branch,
+        `${task.title} (#${task.issueNumber})\n\n${out.summary}`.trim(),
+      );
+      if (!pushed && !task.prNumber) {
+        this.ask(
+          project,
+          task,
+          agent,
+          `${agent.name} finished ${ref(task)} without changing any files`,
+          out.summary || 'The developer reported the task as done but made no changes.',
+          [
+            { label: 'Close the task', detail: 'Nothing needed to change.', action: 'close_task' },
+            { label: 'Try again', detail: 'Another developer attempt, with your note.', action: 'retry' },
+          ],
+        );
+        this.free(agent);
+        return;
+      }
+
+      let pr = task.prNumber
+        ? { number: task.prNumber, url: task.prUrl ?? '' }
+        : await this.github.findPullRequest(project.repo, branch);
+      if (!pr) {
+        pr = await this.github.createPullRequest(project.repo, {
+          head: branch,
+          base: project.baseBranch,
+          title: task.title,
+          body: `Closes #${task.issueNumber}\n\n${out.summary}\n\n---\n_Opened by ${agent.name} (Control Room)._`,
+        });
+        this.store.addEvent({
+          projectId: project.id,
+          agentId: agent.id,
+          taskId: task.id,
+          type: 'pr.opened',
+          message: `${agent.name} opened PR #${pr.number} ${task.title}`,
+        });
+      } else {
+        await this.tracker.comment(task.id, `**${agent.name}** pushed fixes:\n\n${out.summary}`, true);
+        this.store.addEvent({
+          projectId: project.id,
+          agentId: agent.id,
+          taskId: task.id,
+          type: 'pr.updated',
+          message: `${agent.name} updated PR #${pr.number}`,
+        });
+      }
+      this.store.updateTask(task.id, { prNumber: pr.number, prUrl: pr.url });
+      this.store.addTimeline(task.id, 'Coding', `Coded in ${duration(started, new Date().toISOString())}`);
+      await this.tracker.setStatus(task.id, 'qa');
+      this.failures.delete(task.id);
+      this.free(agent);
+    } catch (e) {
+      await this.fail(agent, task, 'ready', e);
+    } finally {
+      if (dir) await this.workspace.removeWorktree(project, dir).catch(() => undefined);
+    }
+  }
+
+  /* --------------------------------- QA ---------------------------------- */
+
+  async test(agent: Agent, task: Task): Promise<void> {
+    const project = this.store.getProject(task.projectId)!;
+    this.store.updateAgent(agent.id, {
+      status: 'working',
+      currentTaskId: task.id,
+      activity: `Testing ${ref(task)}`,
+    });
+    this.store.addTimeline(task.id, 'QA tests', `${agent.name} is testing`);
+    let dir: string | null = null;
+    try {
+      dir = await this.workspace.worktree(project, task.branch!);
+      await this.setup(project, dir, agent);
+
+      const checks = task.prNumber ? await this.github.getChecks(project.repo, task.prNumber) : null;
+      let testOutput: string | null = null;
+      let testsFailed = false;
+      if (project.settings.testCommand) {
+        this.store.updateAgent(agent.id, {
+          activity: `Testing ${ref(task)} · running ${project.settings.testCommand}`,
+        });
+        const r = await runCommand(project.settings.testCommand, dir);
+        testsFailed = r.code !== 0;
+        testOutput = `$ ${project.settings.testCommand}\n${r.output}\n[exit ${r.timedOut ? 'timeout' : r.code}]`;
+      }
+
+      const result = await this.runner.run(agent, {
+        taskId: task.id,
+        systemPrompt: QA_SYSTEM,
+        prompt: qaPrompt(task, testOutput),
+        cwd: dir,
+        access: 'write',
+        activity: `Testing ${ref(task)}`,
+      });
+      const out = parseOutput(qaSchema, result.text);
+      const ciFailed = checks?.state === 'failure';
+      const pass = out.result === 'pass' && !testsFailed && !ciFailed;
+      const why = [
+        testsFailed && `\`${project.settings.testCommand}\` failed`,
+        ciFailed && `CI: ${checks!.summary}`,
+        out.result === 'fail' && out.report,
+      ].filter(Boolean);
+
+      await this.tracker.comment(
+        task.id,
+        `**QA (${agent.name}): ${pass ? 'passed' : 'failed'}**\n\n${out.report}${why.length && !pass ? `\n\n${why.join('\n')}` : ''}`,
+        true,
+      );
+      if (pass) {
+        this.store.addTimeline(task.id, 'QA tests', `${agent.name}: passed`);
+        this.store.addEvent({
+          projectId: project.id,
+          agentId: agent.id,
+          taskId: task.id,
+          type: 'qa.passed',
+          message: `${ref(task)} passed QA`,
+        });
+        await this.tracker.setStatus(task.id, 'review');
+      } else {
+        this.store.addTimeline(task.id, 'QA tests', `${agent.name}: failed, back to the developer`);
+        this.store.addEvent({
+          projectId: project.id,
+          agentId: agent.id,
+          taskId: task.id,
+          type: 'qa.failed',
+          message: `${ref(task)} failed QA: ${why.join('; ').slice(0, 160)}`,
+        });
+        const t = this.store.getTask(task.id)!;
+        this.store.updateTask(task.id, {
+          notes: [...t.notes, `QA failed: ${why.join('\n')}`.slice(0, 4000)],
+        });
+        await this.tracker.setStatus(task.id, 'ready');
+      }
+      this.failures.delete(`qa:${task.id}`);
+      this.free(agent);
+    } catch (e) {
+      await this.fail(agent, task, 'qa', e, `qa:${task.id}`);
+    } finally {
+      if (dir) await this.workspace.removeWorktree(project, dir).catch(() => undefined);
+    }
+  }
+
+  /* ------------------------------- reviewer ------------------------------- */
+
+  async review(agent: Agent, task: Task): Promise<void> {
+    const project = this.store.getProject(task.projectId)!;
+    this.store.updateAgent(agent.id, {
+      status: 'working',
+      currentTaskId: task.id,
+      activity: `Reviewing ${ref(task)}`,
+    });
+    this.store.addTimeline(task.id, 'Review', `${agent.name} is reviewing`);
+    let dir: string | null = null;
+    try {
+      dir = await this.workspace.worktree(project, task.branch!);
+      const diff = await this.workspace.diff(dir, project.baseBranch);
+      const lastPrSummary = this.store
+        .listRuns(project.id, 50)
+        .find((r) => r.taskId === task.id && r.role === 'developer' && r.status === 'ok');
+      const result = await this.runner.run(agent, {
+        taskId: task.id,
+        systemPrompt: REVIEWER_SYSTEM,
+        prompt: reviewerPrompt(task, readChecklist(dir), diff, summaryOf(lastPrSummary?.summary ?? '')),
+        cwd: dir,
+        access: 'read-only',
+        activity: `Reviewing ${ref(task)}`,
+      });
+      const out = parseOutput(reviewSchema, result.text);
+      await this.tracker.comment(
+        task.id,
+        `**Review (${agent.name}): ${out.verdict === 'approve' ? 'approved' : 'changes requested'}**\n\n${out.summary}${out.comments.length ? '\n\n' + out.comments.map((c) => `- ${c}`).join('\n') : ''}`,
+        true,
+      );
+      this.failures.delete(`review:${task.id}`);
+      this.free(agent);
+
+      if (out.verdict === 'approve') {
+        this.store.addTimeline(task.id, 'Review', `${agent.name} approved`);
+        this.store.addEvent({
+          projectId: project.id,
+          agentId: agent.id,
+          taskId: task.id,
+          type: 'review.approved',
+          message: `${agent.name} approved ${ref(task)}`,
+        });
+        await this.onApproved(this.store.getTask(task.id)!, out);
+      } else {
+        const t = this.store.getTask(task.id)!;
+        const rounds = t.reviewRounds + 1;
+        this.store.updateTask(task.id, {
+          reviewRounds: rounds,
+          notes: [
+            ...t.notes,
+            `Reviewer requested changes: ${out.summary}${out.comments.length ? '\n' + out.comments.join('\n') : ''}`.slice(
+              0,
+              4000,
+            ),
+          ],
+        });
+        this.store.addTimeline(task.id, 'Review', `${agent.name} requested changes (round ${rounds})`);
+        this.store.addEvent({
+          projectId: project.id,
+          agentId: agent.id,
+          taskId: task.id,
+          type: 'review.changes',
+          message: `${agent.name} requested changes on ${ref(task)}`,
+        });
+        if (rounds >= project.settings.mergeRules.maxReviewRounds) {
+          await this.onApproved(this.store.getTask(task.id)!, out); // the merge gate holds it for you
+        } else {
+          await this.tracker.setStatus(task.id, 'ready');
+        }
+      }
+    } catch (e) {
+      await this.fail(agent, task, 'review', e, `review:${task.id}`);
+    } finally {
+      if (dir) await this.workspace.removeWorktree(project, dir).catch(() => undefined);
+    }
+  }
+
+  /* -------------------------------- helpers -------------------------------- */
+
+  private async setup(project: Project, dir: string, agent: Agent) {
+    if (!project.settings.setupCommand) return;
+    this.store.updateAgent(agent.id, { activity: `Setting up · ${project.settings.setupCommand}` });
+    const r = await runCommand(project.settings.setupCommand, dir);
+    if (r.code !== 0)
+      throw new Error(`Setup command failed (${project.settings.setupCommand}):\n${r.output.slice(-1500)}`);
+  }
+
+  private addFocus(agent: Agent, task: Task) {
+    if (agent.focus) return;
+    this.store.updateAgent(agent.id, { focus: task.title.slice(0, 60) });
+  }
+
+  private free(agent: Agent) {
+    this.store.updateAgent(agent.id, { status: 'idle', currentTaskId: null, activity: '' });
+  }
+
+  private ask(
+    project: Project,
+    task: Task,
+    agent: Agent | null,
+    title: string,
+    context: string,
+    options: DecisionOption[],
+  ) {
+    void this.tracker.setStatus(task.id, 'waiting', { resumeStatus: 'ready' });
+    this.store.createDecision({
+      projectId: project.id,
+      taskId: task.id,
+      agentId: agent?.id ?? null,
+      kind: 'question',
+      from: agent?.name ?? 'Control Room',
+      ref: ref(task),
+      title,
+      context,
+      options,
+      recommended: null,
+    });
+  }
+
+  /** Puts the task back in its queue; after repeated failures, asks you what to do. */
+  private async fail(agent: Agent, task: Task, back: Task['status'], e: unknown, key = task.id) {
+    const project = this.store.getProject(task.projectId)!;
+    const msg = (e as Error).message.slice(0, 1500);
+    const cancelled = /abort/i.test(msg) || (e as Error).name === 'AbortError';
+    this.free(agent);
+    if (cancelled) {
+      await this.tracker.setStatus(task.id, back);
+      return;
+    }
+    if (e instanceof BudgetExceededError) {
+      await this.tracker.setStatus(task.id, back);
+      this.store.addEvent({
+        projectId: project.id,
+        type: 'budget.reached',
+        message: `${msg}; agents stop starting new work`,
+      });
+      return;
+    }
+    const n = (this.failures.get(key) ?? 0) + 1;
+    this.failures.set(key, n);
+    this.store.updateAgent(agent.id, { status: 'error', activity: msg.split('\n')[0]!.slice(0, 200) });
+    setTimeout(() => {
+      const a = this.store.getAgent(agent.id);
+      if (a?.status === 'error') this.free(a);
+    }, 30_000).unref?.();
+    this.store.addEvent({
+      projectId: project.id,
+      agentId: agent.id,
+      taskId: task.id,
+      type: 'task.error',
+      message: `${agent.name} failed on ${ref(task)}: ${msg.split('\n')[0]}`,
+    });
+    if (n >= MAX_FAILURES) {
+      this.failures.delete(key);
+      this.ask(
+        project,
+        this.store.getTask(task.id)!,
+        agent,
+        `${agent.name} keeps failing on ${ref(task)}`,
+        msg,
+        [
+          { label: 'Try again', detail: 'Put it back in the queue, with your note.', action: 'retry' },
+          { label: 'Close the task', detail: 'Stop working on it.', action: 'close_task' },
+        ],
+      );
+      this.store.updateTask(task.id, { resumeStatus: back });
+    } else {
+      await this.tracker.setStatus(task.id, back);
+    }
+  }
+}
+
+function readChecklist(dir: string): string {
+  const file = path.join(dir, 'AGENTS.md');
+  if (!fs.existsSync(file)) return DEFAULT_CHECKLIST;
+  const text = fs.readFileSync(file, 'utf8');
+  const m = /^#+\s*(review checklist|checklist)\s*$([\s\S]*?)(?=^#+\s|(?![\s\S]))/im.exec(text);
+  return (m?.[2]?.trim() || text.slice(0, 8000)).trim();
+}
+
+function summaryOf(text: string): string {
+  try {
+    const m = /"summary"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
+    return m ? JSON.parse(`"${m[1]}"`) : '';
+  } catch {
+    return '';
+  }
+}

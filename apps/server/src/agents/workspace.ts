@@ -82,6 +82,23 @@ export class Workspace {
     return true;
   }
 
+  /**
+   * Brings the base branch into a task branch (fix rounds after other PRs merged).
+   * On conflict the merge is left in progress so the developer can resolve the markers;
+   * commitAndPush then concludes it.
+   */
+  async mergeBase(dir: string, base: string): Promise<'clean' | 'conflict'> {
+    try {
+      await git(['merge', '--no-edit', '--quiet', `origin/${base}`], dir);
+      return 'clean';
+    } catch {
+      const unmerged = await git(['diff', '--name-only', '--diff-filter=U'], dir).catch(() => '');
+      if (unmerged) return 'conflict';
+      await git(['merge', '--abort'], dir).catch(() => undefined);
+      return 'clean';
+    }
+  }
+
   /** Diff of the worktree branch against the base, for the reviewer. */
   async diff(dir: string, base: string, maxBytes = 200_000): Promise<string> {
     const d = await git(['diff', `origin/${base}...HEAD`], dir);
