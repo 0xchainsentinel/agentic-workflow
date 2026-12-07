@@ -225,6 +225,7 @@ describe('Relay mailbox', () => {
     expect(s.fake.prs).toMatchObject([{ head: 'control-room/relay', base: 'main', open: true }]);
     expect(view.setupPrompt).toContain('#100');
     expect(view.setupPrompt).toContain('subscribe_pr_activity');
+    expect(view.setupPrompt).toContain(`gh api repos/${s.project.repo}/issues/100 --jq .comments`);
     expect(view.setupPrompt).toContain('`me`');
     expect(view.setupPrompt).toContain('<!-- control-room:reply {"id":"<the request id>"} -->');
     await s.app.inject({ method: 'POST', url: `/api/projects/${s.project.id}/relay/start` });

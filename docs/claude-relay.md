@@ -21,7 +21,12 @@ Control Room ──comment (request)──▶ mailbox PR ──GitHub event─�
    PR** "Control Room ↔ Claude" into the base branch. This PR is the mailbox. It is never merged by
    Control Room.
 3. You start one Claude Code on the web session on the repo and paste the **setup prompt** the
-   project's Claude tab shows. That session subscribes to the PR's activity and handles requests.
+   project's Claude tab shows. That session handles requests. It is woken by a small background
+   watcher it runs itself (`gh api …/issues/<pr> --jq .comments` every 20 s; the command exits when
+   the comment count changes). PR activity subscriptions alone are not enough: they wake a session
+   for CI results and reviews, not for plain comments from your own account, so in the live test
+   the first request was answered but later ones were not. With the watcher, replies arrive in
+   about 20 to 60 seconds.
 4. Control Room posts **requests** as PR comments with your token, and polls the PR's comments for
    **replies**.
 

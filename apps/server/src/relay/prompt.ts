@@ -81,6 +81,8 @@ export function setupPrompt(input: {
   const { project, login } = input;
   const pr = input.prNumber ? `#${input.prNumber}` : '#<PR number: press "Start relay" first>';
   const url = input.prUrl ? ` (${input.prUrl})` : '';
+  const issue = `repos/${project.repo}/issues/${input.prNumber ?? '<PR number>'}`;
+  const watcher = `c=$(gh api ${issue} --jq .comments); while [ "$(gh api ${issue} --jq .comments 2>/dev/null || echo "$c")" = "$c" ]; do sleep 20; done`;
   const who = login ? `\`${login}\`` : 'the GitHub account whose token Control Room uses';
   return `You are the Claude side of Control Room's relay for ${project.repo}. Control Room is an app that
 runs a software project with AI agents; it sends you work as comments on pull request ${pr}${url}
@@ -89,9 +91,16 @@ mailbox: never merge, close or mark it ready.
 
 Setup, now:
 1. Subscribe to the activity of PR ${pr} in ${project.repo} with your PR activity subscription tool
-   (\`subscribe_pr_activity\`), so new comments wake you.
+   (\`subscribe_pr_activity\`). It may not wake you for plain comments, so step 3 is what keeps you going.
 2. Read all comments on PR ${pr}. Answer every unanswered request, oldest first (see below).
-3. Then wait for new comments. Keep this session open and subscribed; don't end it or unsubscribe.
+3. Start this watcher as a **background** command (\`run_in_background\`, the longest timeout allowed).
+   It exits when the PR gets a new comment, which wakes you:
+   \`\`\`bash
+   ${watcher}
+   \`\`\`
+   Each time it exits or times out: read the new comments, answer every unanswered request, then
+   start the watcher again. Always keep exactly one watcher running. Don't end this session or
+   unsubscribe.
 
 Requests:
 - A request is a comment by ${who} that starts with \`<!-- ${RELAY_REQUEST_MARK} {...} -->\`. The JSON
