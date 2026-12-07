@@ -1,0 +1,258 @@
+/* Repository picker on the new-project form: source dropdown + owner/name or folder path. */
+
+.repo-picker {
+  position: relative;
+  /* Takes most of the action row: the form's spacer after it only gets the leftovers. */
+  flex: 4 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.repo-picker-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.repo-picker-field:focus-within {
+  border-color: var(--accent);
+}
+
+.repo-picker-field[data-invalid] .repo-picker-input {
+  color: var(--attention-fg);
+}
+
+.repo-picker-source {
+  flex: none;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.repo-picker-source:hover {
+  background: var(--surface-hover);
+}
+
+.repo-picker-source:focus-visible,
+.repo-picker-browse:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.repo-picker-source option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.repo-picker-divider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+}
+
+.repo-picker-input {
+  flex: 1;
+  min-width: 80px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.repo-picker-input:focus-visible {
+  outline: none;
+}
+
+.repo-picker-browse {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.repo-picker-browse:hover,
+.repo-picker-browse[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.repo-picker-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--attention-fg);
+}
+
+.repo-picker-status[data-ok] {
+  color: var(--done-fg);
+  gap: 6px;
+}
+
+.repo-picker-init {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.repo-picker-init input {
+  accent-color: var(--accent);
+}
+
+/* Folder browser popover */
+
+.repo-picker-popover {
+  position: absolute;
+  z-index: 20;
+  top: 46px;
+  left: 0;
+  width: min(420px, 100%);
+  min-width: 300px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.repo-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.repo-picker-nav {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.repo-picker-nav:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.repo-picker-nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.repo-picker-path {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.repo-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.repo-picker-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repo-picker-list button:hover,
+.repo-picker-list button:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text);
+  outline: none;
+}
+
+.repo-picker-list button:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.repo-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-picker-git {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent-soft);
+  font-size: 11px;
+}
+
+.repo-picker-message {
+  margin: 0;
+  padding: 12px;
+  color: var(--text-muted);
+}
+
+.repo-picker-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.repo-picker-hint {
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-faint);
+}

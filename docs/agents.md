@@ -16,6 +16,33 @@ The platform, not the agent, does the git and GitHub work: it creates the worktr
 opens the pull request, comments results on the PR and moves the issue's status label. Agents only
 change files.
 
+## Where the work lands: GitHub or a local folder
+
+A project's repository is either a GitHub `owner/name` or an absolute path to a git repository on
+the server machine. Everything goes through one `GitHubClient` interface
+(`apps/server/src/github/types.ts`); `RoutingGitHub` sends absolute paths to `LocalGitHub` and
+`owner/name` to the GitHub client (live, or the offline fake), so the dispatcher, pipeline and
+merge gate work the same either way.
+
+In a local folder project:
+
+- Issues, labels, comments and PRs are kept in JSON under `DATA_DIR/local-repos/` (one file per
+  folder, keyed by a hash of its path). Nothing of that is written into your repository.
+- Agents clone your folder into `DATA_DIR/repos/<project>/` and work in worktrees there. The
+  platform pushes each task branch (`task/<n>-<slug>`) back into your repository.
+- The merge gate squash-merges in a throwaway clone, then updates your base branch. git refuses to
+  push to a branch a non-bare repository has checked out, and your work must never be lost, so:
+  - if no worktree of your repository has the base branch checked out, the squash commit is pushed
+    (fast-forward only, never forced);
+  - if it is checked out and `git status` shows no changes to tracked files, that worktree is
+    fast-forwarded with `git merge --ff-only` (git itself refuses if an untracked file would be
+    overwritten);
+  - otherwise the merge stops with "_folder_ has uncommitted changes on _base_; commit or stash
+    them". Because no agent can fix that, the task waits for you as a merge decision instead of
+    going back to the developer: commit or stash, then choose **Merge now** (or close the PR).
+  - The merged task branch is then deleted from your repository.
+- There is no CI, so `getChecks` reports none; QA relies on the project's test command.
+
 ## Providers (v1)
 
 Agents talk to models through one interface, `AgentProvider` (`apps/server/src/providers/types.ts`):
@@ -67,7 +94,9 @@ register it in `apps/server/src/providers/index.ts`, and add it to the provider 
 Developer and QA agents can run any command inside their worktree with your user's permissions
 (the Claude provider runs with permissions bypassed; Codex uses its `workspace-write` sandbox).
 Run Control Room on a machine or VM dedicated to it, with a GitHub token scoped to the project
-repositories only. The server listens on 127.0.0.1 and has no login.
+repositories only. In local folder projects the platform pushes branches and merges into
+that folder's repository (never touching uncommitted work); the folder picker lists folder names
+only. The server listens on 127.0.0.1 and has no login.
 
 ## The repo's AGENTS.md
 

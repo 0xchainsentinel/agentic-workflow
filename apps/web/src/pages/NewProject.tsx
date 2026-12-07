@@ -1,7 +1,13 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import type { ProjectSettingsPatch, ProjectSummary, ProviderId } from '@control-room/shared';
-import { AttachIcon, BranchIcon, CloseIcon } from '../components/icons';
+import {
+  repoName,
+  type ProjectSettingsPatch,
+  type ProjectSummary,
+  type ProviderId,
+} from '@control-room/shared';
+import { AttachIcon, CloseIcon } from '../components/icons';
+import { emptyRepoChoice, RepoPicker, repoChoiceError, type RepoChoice } from '../components/RepoPicker';
 import { TopBar } from '../components/TopBar';
 import { api } from '../lib/api';
 
@@ -29,7 +35,7 @@ export function NewProjectPage() {
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const [brief, setBrief] = useState('');
-  const [repo, setRepo] = useState('');
+  const [repo, setRepo] = useState<RepoChoice>(emptyRepoChoice);
   const [name, setName] = useState('');
   const [baseBranch, setBaseBranch] = useState('main');
   const [docs, setDocs] = useState<{ name: string; text: string }[]>([]);
@@ -40,8 +46,6 @@ export function NewProjectPage() {
   const [provider, setProvider] = useState<ProviderId>('claude');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-
-  const repoOk = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.trim());
 
   const attach = async (files: FileList | null) => {
     if (!files) return;
@@ -60,7 +64,9 @@ export function NewProjectPage() {
     e.preventDefault();
     setError(undefined);
     if (!brief.trim()) return setError('Describe what the agents should build.');
-    if (!repoOk) return setError('Enter the GitHub repository as owner/name.');
+    const repoError = repoChoiceError(repo);
+    if (repoError) return setError(repoError);
+    const local = repo.source === 'local';
     const fullBrief = [
       brief.trim(),
       ...docs.map((d) => `\n\n## Attached: ${d.name}\n\n${d.text.trim()}`),
@@ -83,10 +89,12 @@ export function NewProjectPage() {
     setBusy(true);
     try {
       const p = await api.post<ProjectSummary>('/api/projects', {
-        name: name.trim() || repo.trim().split('/')[1],
+        name: name.trim() || repoName(repo.repo.trim()),
         brief: fullBrief,
-        repo: repo.trim(),
-        baseBranch: baseBranch.trim() || 'main',
+        repo: repo.repo.trim(),
+        // A local folder left on the default lets the server pick main, master or the checked-out branch.
+        baseBranch: local && baseBranch.trim() === 'main' ? undefined : baseBranch.trim() || 'main',
+        ...(local && repo.initGit ? { initGit: true } : {}),
         settings,
         generatePlan: true,
       });
@@ -151,17 +159,7 @@ export function NewProjectPage() {
                   e.target.value = '';
                 }}
               />
-              <label className="repo-field">
-                <BranchIcon size={16} />
-                <span className="sr-only">GitHub repository</span>
-                <input
-                  value={repo}
-                  onChange={(e) => setRepo(e.target.value)}
-                  placeholder="owner/repo on GitHub"
-                  aria-invalid={repo !== '' && !repoOk}
-                  spellCheck={false}
-                />
-              </label>
+              <RepoPicker value={repo} onChange={setRepo} />
               <span style={{ flex: 1 }} />
               <button type="submit" className="btn primary lg" disabled={busy}>
                 {busy ? 'Creating…' : 'Generate plan'}
@@ -215,7 +213,7 @@ export function NewProjectPage() {
                     className="input"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={repo.split('/')[1] || 'From the repo name'}
+                    placeholder={repoName(repo.repo.trim()) || 'From the repo name'}
                   />
                 </label>
                 <label className="field">

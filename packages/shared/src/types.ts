@@ -55,7 +55,7 @@ export interface Project {
   id: string;
   name: string;
   brief: string;
-  /** "owner/name" on GitHub. */
+  /** "owner/name" on GitHub, or an absolute path to a local git repository (see repoSource). */
   repo: string;
   baseBranch: string;
   status: ProjectStatus;

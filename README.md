@@ -7,7 +7,8 @@ parallel and open pull requests, a QA agent tests, a reviewer agent reviews, and
 what auto-merges. Agents stop and ask you only when your rules say a decision needs you.
 
 GitHub is the source of truth: every task is an issue, its status is a label, and every change is a
-branch and a pull request.
+branch and a pull request. No GitHub? Point a project at a git repository folder on this machine
+instead ([local folder mode](#local-folder-mode)).
 
 ## Requirements
 
@@ -15,7 +16,7 @@ branch and a pull request.
 - git
 - For real agents: a Claude subscription (Claude Code login) and/or a ChatGPT plan with Codex
   (Codex CLI login) on the machine that runs the server. See [docs/agents.md](docs/agents.md).
-- For real repositories: a GitHub personal access token.
+- For GitHub repositories: a GitHub personal access token. Local folders need none.
 
 ## Try it without any account
 
@@ -48,6 +49,28 @@ work, create a new project: any `owner/name` works in fake mode. End a sentence 
 The server listens on 127.0.0.1 only and has no login. Agents run commands on this machine; read
 [Safety](docs/agents.md#safety) first.
 
+### Local folder mode
+
+In **New project**, switch the repository dropdown from "GitHub repository" to "Local folder" and
+type an absolute path or press **Browse…** to pick a folder. It must be a git repository with at
+least one commit; for a plain folder, tick "Initialize git here" and Control Room runs `git init`
+and commits the folder's current files. The base branch defaults to `main`, then `master`, then the
+branch you have checked out. No GitHub token is needed, and local and GitHub projects can run side
+by side.
+
+- **Tasks and PRs** are tracked by Control Room (under `data/local-repos/`), not in your repository.
+  Agents work in their own clones under `data/repos/`, never in your folder.
+- **Branches:** each task's `task/…` branch is pushed into your repository, so you can inspect it
+  with `git log task/…`. It is deleted after it merges.
+- **Merging** squash-merges the task into the base branch of your repository:
+  - base branch not checked out: it is updated like a push (fast-forward only);
+  - base branch checked out and no uncommitted changes to tracked files: your working copy is
+    fast-forwarded (`git merge --ff-only`), so the new files appear in your folder;
+  - base branch checked out with uncommitted changes: **nothing is touched**. The task waits for
+    you with a decision ("_folder_ has uncommitted changes on _base_; commit or stash them"); commit
+    or stash, then choose **Merge now**.
+- **CI:** there are no CI checks; set a test command in project settings so QA runs your tests.
+
 ## How it works
 
 ```
@@ -76,7 +99,7 @@ brief ─▶ planner ─▶ plan (you approve) ─▶ issues labelled `ready`
 | Screen      | What you do there                                                                        |
 | ----------- | ---------------------------------------------------------------------------------------- |
 | Projects    | All projects, progress, spend vs budget, pause or resume each one                        |
-| New project | Write the brief, attach docs, pick the repo, rules, budget and provider                  |
+| New project | Write the brief, attach docs, pick a GitHub repo or local folder, rules, budget          |
 | Canvas      | The live workflow: who is working on what, what is waiting on you; click a node for more |
 | Tasks       | Every task by milestone and status, its timeline, issue and PR; add or cancel tasks      |
 | Decisions   | Questions and held PRs, with options, a recommendation and a note for the agent          |
