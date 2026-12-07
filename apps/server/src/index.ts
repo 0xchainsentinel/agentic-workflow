@@ -5,6 +5,7 @@ import { Bus } from './lib/bus';
 import { buildApp } from './app';
 import type { AppContext } from './context';
 import { seedDemo } from './seed';
+import { createGitHub, Tracker } from './github';
 
 const config = loadConfig();
 const bus = new Bus();
@@ -15,7 +16,17 @@ if (config.DEMO_SEED === '1' && store.listProjects().length === 0) {
   console.log('Loaded the sample project (DEMO_SEED=1).');
 }
 
-const ctx: AppContext = { config, store, bus, hooks: {} };
+const github = createGitHub(config);
+const tracker = new Tracker(store, github);
+
+const ctx: AppContext = {
+  config,
+  store,
+  bus,
+  hooks: {
+    createIssueForTask: (taskId) => tracker.publishTask(taskId),
+  },
+};
 const app = await buildApp(ctx, { serveWeb: true });
 await app.listen({ port: config.PORT, host: config.HOST });
 console.log(`Control Room on http://${config.HOST}:${config.PORT}  (data: ${config.dataDir})`);
