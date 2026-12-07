@@ -10,10 +10,26 @@ import { git, slugify } from '../lib/git';
  *   wt/<branch>/ one git worktree per task branch, so developers work in parallel
  */
 export class Workspace {
+  private locks = new Map<string, Promise<unknown>>();
+
   constructor(
     private dataDir: string,
     private github: GitHubClient,
   ) {}
+
+  /**
+   * Serialises git operations that touch the shared clone (fetch, worktree add/remove, push):
+   * they take repo-wide locks. Agent runs happen outside the lock, in their own worktrees.
+   */
+  private async withLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(projectId) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(fn);
+    this.locks.set(
+      projectId,
+      run.catch(() => undefined),
+    );
+    return run;
+  }
 
   private root(projectId: string) {
     return path.join(this.dataDir, 'repos', projectId);
@@ -25,6 +41,10 @@ export class Workspace {
 
   /** Clones the repo (first time) or fast-forwards the main checkout to origin/<base>. */
   async sync(project: Project): Promise<string> {
+    return this.withLock(project.id, () => this.syncUnlocked(project));
+  }
+
+  private async syncUnlocked(project: Project): Promise<string> {
     const dir = this.mainDir(project.id);
     const url = await this.github.cloneUrl(project.repo);
     if (!fs.existsSync(path.join(dir, '.git'))) {
@@ -51,9 +71,13 @@ export class Workspace {
    * otherwise starts from origin/<base>.
    */
   async worktree(project: Project, branch: string): Promise<string> {
-    const main = await this.sync(project);
+    return this.withLock(project.id, () => this.worktreeUnlocked(project, branch));
+  }
+
+  private async worktreeUnlocked(project: Project, branch: string): Promise<string> {
+    const main = await this.syncUnlocked(project);
     const dir = path.join(this.root(project.id), 'wt', branch.replace(/[^A-Za-z0-9._-]+/g, '_'));
-    await this.removeWorktree(project, dir);
+    await this.removeUnlocked(project, dir);
     const remoteHas = (await git(['ls-remote', '--heads', 'origin', branch], main)) !== '';
     if (remoteHas) await git(['fetch', '--quiet', 'origin', `${branch}:refs/remotes/origin/${branch}`], main);
     const from = remoteHas ? `origin/${branch}` : `origin/${project.baseBranch}`;
@@ -62,6 +86,10 @@ export class Workspace {
   }
 
   async removeWorktree(project: Project, dir: string) {
+    return this.withLock(project.id, () => this.removeUnlocked(project, dir));
+  }
+
+  private async removeUnlocked(project: Project, dir: string) {
     const main = this.mainDir(project.id);
     if (fs.existsSync(dir)) {
       await git(['worktree', 'remove', '--force', dir], main).catch(() =>
@@ -72,7 +100,11 @@ export class Workspace {
   }
 
   /** Commits everything in the worktree and pushes the branch. Returns false if there was nothing to commit. */
-  async commitAndPush(dir: string, branch: string, message: string): Promise<boolean> {
+  async commitAndPush(project: Project, dir: string, branch: string, message: string): Promise<boolean> {
+    return this.withLock(project.id, () => this.commitAndPushUnlocked(dir, branch, message));
+  }
+
+  private async commitAndPushUnlocked(dir: string, branch: string, message: string): Promise<boolean> {
     await git(['add', '-A'], dir);
     const status = await git(['status', '--porcelain'], dir);
     const ahead = await git(['rev-list', '--count', `@{u}..HEAD`], dir).catch(() => '1');
