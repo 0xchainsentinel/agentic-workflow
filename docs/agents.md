@@ -35,6 +35,12 @@ v1 ships three implementations. You pick one per project and per role in project
 | `codex`  | `@openai/codex-sdk`              | The Codex CLI login on the server machine (`codex login`)             | Tokens only; set `CODEX_USD_PER_MTOK_IN/OUT` to estimate        |
 | `mock`   | none                             | none                                                                  | Fixed $0.05 per run                                             |
 
+Sign in once on the machine that runs the server, either in a terminal there or in the app: open
+**Terminal** in the rail (or press <kbd>Ctrl</kbd>+<kbd>`</kbd>) and press **Sign in to Claude** (runs
+`claude`; then type `/login`) or **Sign in to Codex** (runs `codex login`). The built-in terminal is
+on while the server listens on 127.0.0.1; see [Terminal](../README.md#terminal) for its security model
+and `ENABLE_TERMINAL`.
+
 Set `AGENT_PROVIDER_OVERRIDE=mock` (with `GITHUB_MODE=fake`) to watch the whole flow without any account.
 
 Both SDKs also accept API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) if you set them in the

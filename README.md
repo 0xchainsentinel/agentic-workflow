@@ -36,7 +36,8 @@ work, create a new project: any `owner/name` works in fake mode. End a sentence 
 
 ## Use it for real
 
-1. Sign in to the model providers once on this machine: run `claude` and `/login`, and/or `codex login`.
+1. Sign in to the model providers once on this machine: run `claude` and `/login`, and/or `codex login`
+   (in any terminal on the server machine, or in the app's built-in [terminal](#terminal)).
 2. Create a fine-grained GitHub token for your repositories (Contents, Issues and Pull requests:
    read/write; Checks and Metadata: read). Put it in `.env` as `GITHUB_TOKEN` with `GITHUB_MODE=live`.
 3. Optional: add a Telegram bot in Settings to get decisions on your phone (see below).
@@ -80,6 +81,41 @@ brief ─▶ planner ─▶ plan (you approve) ─▶ issues labelled `ready`
 | Tasks       | Every task by milestone and status, its timeline, issue and PR; add or cancel tasks      |
 | Decisions   | Questions and held PRs, with options, a recommendation and a note for the agent          |
 | Settings    | GitHub status, providers, Telegram; per project: team, budget, tests, merge rules        |
+| Terminal    | A shell on the server machine; sign in to Claude or Codex from the browser               |
+
+## Terminal
+
+The **Terminal** item in the rail (or <kbd>Ctrl</kbd>+<kbd>`</kbd>) opens a shell on the machine that
+runs the server, in a panel at the bottom of the app. It runs your login shell (`$SHELL -l`) in your
+home directory, as the user running the server. Shells keep running while you move around the app or
+hide the panel; closing a tab ends its shell. Up to 5 can be open at once.
+
+Signing in to the agent providers from the browser:
+
+- **Sign in to Claude** opens a tab and runs `claude`. Finish its first-run questions, type `/login`
+  and follow the link it prints.
+- **Sign in to Codex** opens a tab and runs `codex login`.
+
+Both logins are stored on the server machine, which is where agents run.
+
+Security model. The terminal is a shell over the web, and Control Room has no login, so:
+
+- It is on only while the server listens on a loopback address (`HOST=127.0.0.1`, the default).
+  With any other `HOST` it is off unless you set `ENABLE_TERMINAL=1`; then anyone who can reach the
+  port gets a shell. `ENABLE_TERMINAL=0` turns it off everywhere.
+- The WebSocket (`/api/terminal`) only opens for a loopback `Origin` and `Host`, so a website you
+  visit can't connect to it (cross-site WebSocket hijacking) and a hostile domain pointed at
+  127.0.0.1 can't either (DNS rebinding). With `ENABLE_TERMINAL=1` on a non-loopback `HOST`, the
+  `Origin` must match the `Host` instead.
+- The shell doesn't get `GITHUB_TOKEN` or `TELEGRAM_BOT_TOKEN`.
+
+To use it from another machine, prefer an SSH tunnel (`ssh -L 4317:127.0.0.1:4317 server`) over
+`ENABLE_TERMINAL=1`.
+
+Protocol: JSON text frames. The browser sends `{type:'input', data}` and
+`{type:'resize', cols, rows}`; the server sends `ready`, `output`, `exit` and `error`
+([`packages/shared/src/terminal.ts`](packages/shared/src/terminal.ts)). `GET /api/terminal/status`
+returns `{enabled, reason?}`.
 
 ## Telegram
 
