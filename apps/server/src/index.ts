@@ -4,11 +4,16 @@ import { Store } from './db/store';
 import { Bus } from './lib/bus';
 import { buildApp } from './app';
 import type { AppContext } from './context';
+import { seedDemo } from './seed';
 
 const config = loadConfig();
 const bus = new Bus();
 const store = new Store(openDatabase(config.dbPath), bus);
 store.cancelStaleRuns();
+if (config.DEMO_SEED === '1' && store.listProjects().length === 0) {
+  seedDemo(store);
+  console.log('Loaded the sample project (DEMO_SEED=1).');
+}
 
 const ctx: AppContext = { config, store, bus, hooks: {} };
 const app = await buildApp(ctx, { serveWeb: true });

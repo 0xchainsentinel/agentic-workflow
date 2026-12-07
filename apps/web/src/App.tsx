@@ -9,6 +9,8 @@ import { NewProjectPage } from './pages/NewProject';
 import { ProjectsPage } from './pages/Projects';
 import { SettingsPage } from './pages/Settings';
 import { TasksPage } from './pages/Tasks';
+import { ProjectSettingsPage } from './pages/ProjectSettings';
+import { LiveProvider } from './lib/live';
 
 export const routes: RouteObject[] = [
   {
@@ -27,6 +29,7 @@ export const routes: RouteObject[] = [
           { path: 'canvas', element: <CanvasPage /> },
           { path: 'tasks', element: <TasksPage /> },
           { path: 'decisions', element: <DecisionsPage /> },
+          { path: 'settings', element: <ProjectSettingsPage /> },
         ],
       },
     ],
@@ -37,5 +40,9 @@ export function App({ initialPath }: { initialPath?: string }) {
   const [router] = useState(() =>
     initialPath ? createMemoryRouter(routes, { initialEntries: [initialPath] }) : createBrowserRouter(routes),
   );
-  return <RouterProvider router={router} />;
+  return (
+    <LiveProvider>
+      <RouterProvider router={router} />
+    </LiveProvider>
+  );
 }
