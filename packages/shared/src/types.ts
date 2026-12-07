@@ -135,7 +135,7 @@ export interface DecisionOption {
   label: string;
   detail: string;
   /** What happens when chosen. `answer` resumes the asking agent with the choice. */
-  action: 'answer' | 'merge' | 'request_changes' | 'close_pr';
+  action: 'answer' | 'merge' | 'request_changes' | 'close_pr' | 'retry' | 'close_task';
 }
 
 export type DecisionKind = 'question' | 'merge';
