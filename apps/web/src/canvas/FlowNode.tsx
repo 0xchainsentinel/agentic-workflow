@@ -19,12 +19,13 @@ import type { Badge, CanvasNode, Glyph } from './graph';
 export type FlowNodeData = CanvasNode & { selected: boolean; onPick: (id: string) => void };
 export type FlowNodeType = Node<FlowNodeData, 'cr'>;
 
+/** Glyph tint per tone; the values are theme variables defined in styles.css. */
 const GLYPH_COLOR: Record<Tone, string> = {
-  working: '#8DBBFF',
-  review: '#E8A33D',
-  attention: '#FF9A80',
-  done: '#3CC47C',
-  idle: '#C8C8C8',
+  working: 'var(--working-fg)',
+  review: 'var(--review-fg)',
+  attention: 'var(--attention-fg)',
+  done: 'var(--done)',
+  idle: 'var(--glyph)',
 };
 
 function GlyphIcon({ glyph, color, size }: { glyph: Glyph; color: string; size: number }) {
@@ -62,7 +63,7 @@ function BadgeView({ badge }: { badge: Badge }) {
     case 'check':
       return (
         <span className="badge" style={{ background: 'var(--done)' }} title="OK">
-          <CheckIcon size={10} stroke="#1F1F1F" strokeWidth={2.4} />
+          <CheckIcon size={10} strokeWidth={2.4} />
         </span>
       );
     case 'alert':
@@ -74,7 +75,7 @@ function BadgeView({ badge }: { badge: Badge }) {
     case 'error':
       return (
         <span className="badge" style={{ background: 'var(--attention)' }} title="Error">
-          <CloseIcon size={10} stroke="#1F1F1F" strokeWidth={2.4} />
+          <CloseIcon size={10} strokeWidth={2.4} />
         </span>
       );
     case 'count':

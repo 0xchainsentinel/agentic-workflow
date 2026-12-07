@@ -1,6 +1,9 @@
-/** What the app needs from GitHub. Implemented by OctokitGitHub (live) and FakeGitHub (offline). */
+/**
+ * What the app needs from GitHub. Implemented by OctokitGitHub (live), FakeGitHub (offline) and
+ * LocalGitHub (a repository directory on this machine); RoutingGitHub picks one per `repo`.
+ */
 export interface GitHubClient {
-  readonly mode: 'live' | 'fake';
+  readonly mode: 'live' | 'fake' | 'local';
   /** URL git can clone/push with (token embedded for live private repos). Never logged. */
   cloneUrl(repo: string): Promise<string>;
   getRepo(repo: string): Promise<{ defaultBranch: string; url: string }>;
@@ -24,8 +27,18 @@ export interface GitHubClient {
     repo: string,
     pr: number,
   ): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; summary: string }>;
-  mergePullRequest(repo: string, pr: number, title: string): Promise<{ merged: boolean; message: string }>;
+  /** `needsYou`: only the user can unblock it (e.g. uncommitted changes in a local folder). */
+  mergePullRequest(
+    repo: string,
+    pr: number,
+    title: string,
+  ): Promise<{ merged: boolean; message: string; needsYou?: boolean }>;
   closePullRequest(repo: string, pr: number): Promise<void>;
+}
+
+/** A merge only the user can unblock; the merge gate asks them instead of reworking the PR. */
+export class MergeBlockedError extends Error {
+  readonly needsYou = true;
 }
 
 export interface IssueRef {

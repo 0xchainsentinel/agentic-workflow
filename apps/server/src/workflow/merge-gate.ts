@@ -121,6 +121,32 @@ export class MergeGate {
   async merge(task: Task, by: 'auto' | 'you'): Promise<boolean> {
     const project = this.store.getProject(task.projectId)!;
     const result = await this.github.mergePullRequest(project.repo, task.prNumber!, task.title);
+    if (!result.merged && result.needsYou) {
+      // Nothing the developer can fix (e.g. your uncommitted changes in a local folder): ask you.
+      await this.tracker.setStatus(task.id, 'waiting', { resumeStatus: 'review' });
+      this.store.addEvent({
+        projectId: project.id,
+        taskId: task.id,
+        type: 'merge.failed',
+        message: `Could not merge PR #${task.prNumber}: ${result.message.slice(0, 160)}`,
+      });
+      this.store.createDecision({
+        projectId: project.id,
+        taskId: task.id,
+        agentId: null,
+        kind: 'merge',
+        from: 'Merge gate',
+        ref: `PR #${task.prNumber}`,
+        title: `PR #${task.prNumber} is ready but can't be merged yet`,
+        context: `${result.message}, then choose Merge now. Nothing in your folder was changed.`,
+        options: [
+          { label: 'Merge now', detail: 'You have committed or stashed your changes.', action: 'merge' },
+          { label: 'Close the PR', detail: 'Drop the change and close the task.', action: 'close_pr' },
+        ],
+        recommended: 0,
+      });
+      return false;
+    }
     if (!result.merged) {
       const t = this.store.getTask(task.id)!;
       this.store.updateTask(task.id, {

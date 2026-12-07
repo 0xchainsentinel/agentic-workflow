@@ -1,3 +1,4 @@
+import { isLocalRepo } from '@control-room/shared';
 import type { Store } from '../db/store';
 import type { Tracker } from '../github';
 import { parseOutput, planSchema, type PlanOutput } from './output';
@@ -109,7 +110,9 @@ export class Planner {
       projectId,
       agentId: planner?.id ?? null,
       type: 'plan.approved',
-      message: `You approved the plan; ${count} issues created on GitHub`,
+      message: `You approved the plan; ${count} ${
+        isLocalRepo(this.store.getProject(projectId)!.repo) ? 'tasks queued' : 'issues created on GitHub'
+      }`,
     });
   }
 }

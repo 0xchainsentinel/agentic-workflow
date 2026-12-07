@@ -69,7 +69,12 @@ export function ProjectSettingsPage() {
 
   return (
     <div className="page narrow">
-      <h1>Project settings</h1>
+      <div className="page-head">
+        <div>
+          <h1>Project settings</h1>
+          <p className="page-sub">Brief, team, tests and merge rules for {p.name}.</p>
+        </div>
+      </div>
       <form className="stack-lg" onSubmit={save}>
         <section className="card stack" aria-labelledby="ps-project">
           <h2 id="ps-project" className="card-title">
@@ -90,10 +95,11 @@ export function ProjectSettingsPage() {
           </label>
           <div className="grid-2">
             <label className="field">
-              GitHub repository
+              Repository <span className="hint">GitHub owner/name, or a local folder path</span>
               <input
                 className="input"
                 value={repo}
+                placeholder="owner/name or /path/to/folder"
                 onChange={(e) => setRepo(e.target.value)}
                 disabled={locked}
                 spellCheck={false}
@@ -287,15 +293,15 @@ export function ProjectSettingsPage() {
           </label>
         </section>
 
-        {status && (
-          <div className={status.ok ? 'ok-banner' : 'error-banner'} role="status">
-            {status.text}
-          </div>
-        )}
-        <div className="actions">
+        <div className="save-bar">
           <button type="submit" className="btn primary" disabled={busy}>
             {busy ? 'Saving…' : 'Save settings'}
           </button>
+          {status && (
+            <div className={status.ok ? 'ok-banner' : 'error-banner'} role="status">
+              {status.text}
+            </div>
+          )}
         </div>
       </form>
 
