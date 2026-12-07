@@ -12,6 +12,8 @@ export interface EngineHooks {
   onDecisionAnswered?(decisionId: string): Promise<void>;
   onProjectResumed?(projectId: string): void;
   createIssueForTask?(taskId: string): Promise<void>;
+  sendTestMessage?(): Promise<void>;
+  telegramEnabled?(): boolean;
 }
 
 export interface AppContext {

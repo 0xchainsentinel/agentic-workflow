@@ -9,6 +9,7 @@ import { Workspace } from './agents/workspace';
 import { Pipeline } from './agents/pipeline';
 import { MergeGate } from './workflow/merge-gate';
 import { Dispatcher } from './workflow/dispatcher';
+import { DecisionHandler } from './workflow/decision-handler';
 
 /** Wires the workflow together. Tests pass their own GitHub client and providers. */
 export function createEngine(
@@ -25,12 +26,17 @@ export function createEngine(
   const pipeline = new Pipeline(store, runner, workspace, tracker, github);
   const gate = new MergeGate(store, github, tracker);
   pipeline.onApproved = (task, review) => gate.handle(task, review);
+  const decisions = new DecisionHandler(store, tracker, github, gate);
   const dispatcher = new Dispatcher(store, runner, pipeline, gate, config.DISPATCH_INTERVAL_MS);
 
   const hooks: EngineHooks = {
     generatePlan: (projectId) => planner.generate(projectId),
     approvePlan: async (projectId) => {
       await planner.approve(projectId);
+      dispatcher.kick();
+    },
+    onDecisionAnswered: async (decisionId) => {
+      await decisions.apply(decisionId);
       dispatcher.kick();
     },
     onProjectResumed: () => dispatcher.kick(),
@@ -46,6 +52,7 @@ export function createEngine(
     planner,
     pipeline,
     gate,
+    decisions,
     dispatcher,
     start() {
       dispatcher.start();
