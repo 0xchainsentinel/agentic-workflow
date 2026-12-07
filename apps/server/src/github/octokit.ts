@@ -1,0 +1,125 @@
+import { Octokit } from '@octokit/rest';
+import { STATUS_LABELS } from '@control-room/shared';
+import { LABEL_COLORS, parseRepo, type GitHubClient, type IssueRef, type PrFile } from './types';
+
+/** GitHub over a personal access token (needs repo contents, issues, pull requests, checks). */
+export class OctokitGitHub implements GitHubClient {
+  readonly mode = 'live' as const;
+  private octokit: Octokit;
+
+  constructor(private token: string) {
+    this.octokit = new Octokit({ auth: token, userAgent: 'control-room' });
+  }
+
+  async cloneUrl(repo: string) {
+    const { owner, repo: name } = parseRepo(repo);
+    return `https://x-access-token:${this.token}@github.com/${owner}/${name}.git`;
+  }
+
+  async getRepo(repo: string) {
+    const { data } = await this.octokit.repos.get(parseRepo(repo));
+    return { defaultBranch: data.default_branch, url: data.html_url };
+  }
+
+  async ensureLabels(repo: string) {
+    const r = parseRepo(repo);
+    const existing = new Set(
+      (await this.octokit.paginate(this.octokit.issues.listLabelsForRepo, { ...r, per_page: 100 })).map(
+        (l) => l.name,
+      ),
+    );
+    for (const name of STATUS_LABELS) {
+      if (existing.has(name)) continue;
+      await this.octokit.issues.createLabel({ ...r, name, ...LABEL_COLORS[name]! });
+    }
+  }
+
+  async createIssue(
+    repo: string,
+    input: { title: string; body: string; labels: string[] },
+  ): Promise<IssueRef> {
+    const { data } = await this.octokit.issues.create({ ...parseRepo(repo), ...input });
+    return { number: data.number, url: data.html_url };
+  }
+
+  async setStatusLabel(repo: string, issue: number, label: string | null) {
+    const r = parseRepo(repo);
+    const { data } = await this.octokit.issues.listLabelsOnIssue({ ...r, issue_number: issue });
+    const keep = data.map((l) => l.name).filter((n) => !(STATUS_LABELS as readonly string[]).includes(n));
+    await this.octokit.issues.setLabels({
+      ...r,
+      issue_number: issue,
+      labels: label ? [...keep, label] : keep,
+    });
+  }
+
+  async comment(repo: string, issueOrPr: number, body: string) {
+    await this.octokit.issues.createComment({ ...parseRepo(repo), issue_number: issueOrPr, body });
+  }
+
+  async closeIssue(repo: string, issue: number) {
+    await this.octokit.issues.update({ ...parseRepo(repo), issue_number: issue, state: 'closed' });
+  }
+
+  async createPullRequest(repo: string, input: { head: string; base: string; title: string; body: string }) {
+    const { data } = await this.octokit.pulls.create({ ...parseRepo(repo), ...input });
+    return { number: data.number, url: data.html_url };
+  }
+
+  async findPullRequest(repo: string, head: string): Promise<IssueRef | null> {
+    const r = parseRepo(repo);
+    const { data } = await this.octokit.pulls.list({ ...r, head: `${r.owner}:${head}`, state: 'open' });
+    const pr = data[0];
+    return pr ? { number: pr.number, url: pr.html_url } : null;
+  }
+
+  async getPullRequestFiles(repo: string, pr: number): Promise<PrFile[]> {
+    const files = await this.octokit.paginate(this.octokit.pulls.listFiles, {
+      ...parseRepo(repo),
+      pull_number: pr,
+      per_page: 100,
+    });
+    return files.map((f) => ({
+      filename: f.filename,
+      status: f.status,
+      additions: f.additions,
+      deletions: f.deletions,
+      patch: f.patch,
+    }));
+  }
+
+  async getChecks(repo: string, pr: number) {
+    const r = parseRepo(repo);
+    const { data: p } = await this.octokit.pulls.get({ ...r, pull_number: pr });
+    const { data } = await this.octokit.checks.listForRef({ ...r, ref: p.head.sha, per_page: 100 });
+    const runs = data.check_runs;
+    if (runs.length === 0) return { state: 'none' as const, summary: 'No CI checks' };
+    const pending = runs.filter((c) => c.status !== 'completed');
+    const failed = runs.filter(
+      (c) => c.status === 'completed' && !['success', 'neutral', 'skipped'].includes(c.conclusion ?? ''),
+    );
+    if (failed.length)
+      return { state: 'failure' as const, summary: `Failed: ${failed.map((c) => c.name).join(', ')}` };
+    if (pending.length)
+      return { state: 'pending' as const, summary: `Running: ${pending.map((c) => c.name).join(', ')}` };
+    return { state: 'success' as const, summary: `${runs.length} checks passed` };
+  }
+
+  async mergePullRequest(repo: string, pr: number, title: string) {
+    try {
+      const { data } = await this.octokit.pulls.merge({
+        ...parseRepo(repo),
+        pull_number: pr,
+        merge_method: 'squash',
+        commit_title: title,
+      });
+      return { merged: data.merged, message: data.message };
+    } catch (e) {
+      return { merged: false, message: (e as Error).message };
+    }
+  }
+
+  async closePullRequest(repo: string, pr: number) {
+    await this.octokit.pulls.update({ ...parseRepo(repo), pull_number: pr, state: 'closed' });
+  }
+}
