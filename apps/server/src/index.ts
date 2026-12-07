@@ -6,6 +6,7 @@ import { buildApp } from './app';
 import type { AppContext } from './context';
 import { createEngine } from './engine';
 import { seedDemo } from './seed';
+import { TelegramNotifier } from './services/telegram';
 
 const config = loadConfig();
 const bus = new Bus();
@@ -17,16 +18,21 @@ if (config.DEMO_SEED === '1' && store.listProjects().length === 0) {
 }
 
 const engine = createEngine(config, store);
+const telegram = new TelegramNotifier(store, bus, config, engine.hooks);
+engine.hooks.telegramEnabled = () => telegram.enabled();
+engine.hooks.sendTestMessage = () => telegram.send('Control Room is connected. Decisions will show up here.');
 const ctx: AppContext = { config, store, bus, hooks: engine.hooks };
 const app = await buildApp(ctx, { serveWeb: true });
 await app.listen({ port: config.PORT, host: config.HOST });
 engine.start();
+telegram.start();
 console.log(`Control Room on http://${config.HOST}:${config.PORT}  (data: ${config.dataDir})`);
 console.log(
   `GitHub: ${config.GITHUB_MODE}${config.AGENT_PROVIDER_OVERRIDE ? ` · agents: ${config.AGENT_PROVIDER_OVERRIDE}` : ''}`,
 );
 
 const shutdown = async () => {
+  await telegram.stop();
   await engine.stop();
   await app.close();
   process.exit(0);
