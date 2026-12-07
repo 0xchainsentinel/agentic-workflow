@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { STATUS_LABELS } from '@control-room/shared';
 import { git } from '../lib/git';
-import type { GitHubClient, IssueRef, PrFile } from './types';
+import { MergeBlockedError, type GitHubClient, type IssueRef, type PrFile } from './types';
 
 export interface TrackedIssue {
   number: number;
@@ -170,7 +170,7 @@ export abstract class JsonTrackedGitHub implements GitHubClient {
       await git(['commit', '--quiet', '-m', `${title} (#${n})`], tmp);
       await this.publishMerge(repo, tmp, i.pr.base, n);
     } catch (e) {
-      return { merged: false, message: (e as Error).message };
+      return { merged: false, message: (e as Error).message, needsYou: e instanceof MergeBlockedError };
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

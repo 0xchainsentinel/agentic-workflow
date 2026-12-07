@@ -27,8 +27,18 @@ export interface GitHubClient {
     repo: string,
     pr: number,
   ): Promise<{ state: 'success' | 'failure' | 'pending' | 'none'; summary: string }>;
-  mergePullRequest(repo: string, pr: number, title: string): Promise<{ merged: boolean; message: string }>;
+  /** `needsYou`: only the user can unblock it (e.g. uncommitted changes in a local folder). */
+  mergePullRequest(
+    repo: string,
+    pr: number,
+    title: string,
+  ): Promise<{ merged: boolean; message: string; needsYou?: boolean }>;
   closePullRequest(repo: string, pr: number): Promise<void>;
+}
+
+/** A merge only the user can unblock; the merge gate asks them instead of reworking the PR. */
+export class MergeBlockedError extends Error {
+  readonly needsYou = true;
 }
 
 export interface IssueRef {

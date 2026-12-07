@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { git } from '../lib/git';
 import { JsonTrackedGitHub } from './tracked';
+import { MergeBlockedError } from './types';
 
 /** Worktree (main or linked) of `dir` that has `branch` checked out, if any. */
 export async function checkedOutAt(dir: string, branch: string): Promise<string | null> {
@@ -26,7 +27,8 @@ export async function checkedOutAt(dir: string, branch: string): Promise<string 
  * - base not checked out anywhere: a normal (fast-forward only) push updates it;
  * - base checked out and the working tree has no tracked changes: `git merge --ff-only` there;
  * - base checked out with uncommitted changes: the merge fails with a clear message (the merge
- *   gate turns that into a note and an event), and nothing in the user's repository changes.
+ *   gate asks the user to commit or stash and then merge), and nothing in the user's
+ *   repository changes.
  */
 export class LocalGitHub extends JsonTrackedGitHub {
   readonly mode = 'local' as const;
@@ -90,7 +92,8 @@ export class LocalGitHub extends JsonTrackedGitHub {
       return;
     }
     const dirty = await git(['status', '--porcelain', '--untracked-files=no'], worktree);
-    if (dirty) throw new Error(`${worktree} has uncommitted changes on ${base}; commit or stash them`);
+    if (dirty)
+      throw new MergeBlockedError(`${worktree} has uncommitted changes on ${base}; commit or stash them`);
     // Bring the commit into the user's repository under a private ref, then fast-forward.
     // `merge --ff-only` never overwrites local changes or untracked files: it refuses instead.
     const sha = await git(['rev-parse', 'HEAD'], clone);
@@ -99,7 +102,7 @@ export class LocalGitHub extends JsonTrackedGitHub {
     try {
       await git(['merge', '--ff-only', '--quiet', sha], worktree);
     } catch (e) {
-      throw new Error(
+      throw new MergeBlockedError(
         `Could not fast-forward ${base} in ${worktree}: ${(e as Error).message.split('\n').slice(-3).join(' ')}`,
         { cause: e },
       );

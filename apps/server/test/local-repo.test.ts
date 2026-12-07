@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createGitHub, FakeGitHub, LocalGitHub, RoutingGitHub } from '../src/github';
 import { MockProvider } from '../src/providers';
 import { createEngine } from '../src/engine';
+import { answerDecision } from '../src/services/decisions';
 import { ensureTeam } from '../src/services/team';
 import { git } from '../src/lib/git';
 import { testContext } from './helpers';
@@ -80,22 +81,31 @@ describe('Local folder projects', () => {
     expect(await git(['for-each-ref', 'refs/control-room'], repo)).toBe('');
   });
 
-  it('never touches uncommitted changes: the merge fails until you commit them', async () => {
+  it('never touches uncommitted changes: the merge waits for you to commit them', async () => {
     const repo = await userRepo();
     fs.writeFileSync(path.join(repo, 'README.md'), '# My app\n\nWork in progress\n');
     const s = await setup(repo, 'Let users add todos to the list.');
-    const failed = () => s.store.listEvents(s.project.id).some((e) => e.type === 'merge.failed');
-    await s.runUntil(failed);
-    expect(failed()).toBe(true);
+    const open = () => s.store.listDecisions({ projectId: s.project.id, status: 'open' });
+    await s.runUntil(() => open().length > 0);
 
     const [task] = s.store.listTasks(s.project.id);
-    expect(task!.notes.join('\n')).toContain(`${repo} has uncommitted changes on main; commit or stash them`);
+    expect(task!.status).toBe('waiting'); // not sent back to the developer: only you can fix it
+    const [decision] = open();
+    expect(decision).toMatchObject({ kind: 'merge', from: 'Merge gate', recommended: 0 });
+    expect(decision!.context).toContain(`${repo} has uncommitted changes on main; commit or stash them`);
+    expect(s.store.listEvents(s.project.id).filter((e) => e.type === 'merge.failed')).toHaveLength(1);
     expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('# My app\n\nWork in progress\n');
     expect(await log(repo, 'main')).toEqual(['Initial commit']);
     expect(fs.existsSync(path.join(repo, 'notes'))).toBe(false);
 
-    // You commit your work; the next attempt merges on top of it.
+    // "Merge now" while still dirty: asked again, still nothing touched.
+    await answerDecision(s.store, s.engine.hooks, decision!.id, 0, '');
+    expect(open()).toHaveLength(1);
+    expect(await log(repo, 'main')).toEqual(['Initial commit']);
+
+    // You commit your work, then merge: it lands on top of yours.
     await git(['commit', '--quiet', '-am', 'My work'], repo);
+    await answerDecision(s.store, s.engine.hooks, open()[0]!.id, 0, '');
     await s.runUntil(s.projectDone);
     expect(s.projectDone()).toBe(true);
     expect(await log(repo, 'main')).toEqual([
