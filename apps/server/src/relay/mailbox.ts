@@ -99,6 +99,7 @@ export function formatRequest(id: string, req: NewRequest): string {
     '',
     '<details><summary>Instructions</summary>',
     '',
+    '',
   ].join('\n');
   const tail = ['', '</details>', '', `Reply with one comment that starts with \`${replyMarker(id)}\`.`].join(
     '\n',
