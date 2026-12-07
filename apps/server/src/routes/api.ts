@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { startOfWeek, type ProjectDetail, type ProjectSummary, type Overview } from '@control-room/shared';
 import type { AppContext } from '../context';
 import { ensureTeam } from '../services/team';
+import { answerDecision, DecisionError } from '../services/decisions';
 
 const providerChoice = z.object({
   provider: z.enum(['claude', 'codex', 'mock']),
@@ -225,21 +226,13 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.post<{ Params: { id: string } }>('/api/decisions/:id/answer', async (req, reply) => {
-    const decision = store.getDecision(req.params.id);
-    if (!decision) return notFound(reply, 'Decision');
-    if (decision.status !== 'open') return reply.code(409).send({ error: 'Decision already answered' });
     const body = answerBody.parse(req.body);
-    if (body.optionIndex >= decision.options.length) return reply.code(400).send({ error: 'Unknown option' });
-    const answered = store.answerDecision(decision.id, body.optionIndex, body.note);
-    store.addEvent({
-      projectId: decision.projectId,
-      agentId: decision.agentId,
-      taskId: decision.taskId,
-      type: 'decision.answered',
-      message: `You decided: ${decision.options[body.optionIndex]!.label}`,
-    });
-    if (hooks.onDecisionAnswered) await hooks.onDecisionAnswered(answered.id);
-    return store.getDecision(answered.id);
+    try {
+      return await answerDecision(store, hooks, req.params.id, body.optionIndex, body.note);
+    } catch (e) {
+      if (e instanceof DecisionError) return reply.code(e.status).send({ error: e.message });
+      throw e;
+    }
   });
 
   /* ---------- events & runs ---------- */
@@ -265,7 +258,19 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
     ...maskSettings(),
     github: { mode: ctx.config.GITHUB_MODE, tokenConfigured: ctx.config.GITHUB_TOKEN !== '' },
     providerOverride: ctx.config.AGENT_PROVIDER_OVERRIDE,
+    telegram: { enabled: ctx.hooks.telegramEnabled?.() ?? false },
   }));
+
+  app.post('/api/settings/telegram/test', async (_req, reply) => {
+    if (!ctx.hooks.telegramEnabled?.())
+      return reply.code(400).send({ error: 'Add a bot token and chat id first' });
+    try {
+      await ctx.hooks.sendTestMessage!();
+      return { ok: true };
+    } catch (e) {
+      return reply.code(502).send({ error: (e as Error).message });
+    }
+  });
 
   app.put('/api/settings', async (req) => {
     const body = settingsBody.parse(req.body);
