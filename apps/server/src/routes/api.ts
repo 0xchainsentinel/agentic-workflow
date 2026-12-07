@@ -215,7 +215,11 @@ export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
       message: `You added a task: ${task.title}`,
     });
     if (active && hooks.createIssueForTask) await hooks.createIssueForTask(task.id);
-    if (project.status === 'done') store.updateProject(project.id, { status: 'active' });
+    if (project.status === 'done') {
+      // A finished project wakes up for new work.
+      store.updateProject(project.id, { status: 'active', running: true });
+      hooks.onProjectResumed?.(project.id);
+    }
     return reply.code(201).send(store.getTask(task.id));
   });
 

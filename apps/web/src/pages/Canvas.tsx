@@ -99,6 +99,17 @@ function CanvasInner() {
 
       {project.status !== 'active' && project.status !== 'done' ? (
         <PlanBanner detail={detail} base={base} />
+      ) : project.status === 'done' ? (
+        <div className="canvas-banner" role="status">
+          <span className="status-dot" style={{ background: 'var(--done)' }} />
+          <div className="grow">
+            <b>Project done</b>
+            <span className="muted">Every task is merged. Add a task to put the team back to work.</span>
+          </div>
+          <Link className="btn ghost" to={`${base}/tasks`}>
+            Add a task
+          </Link>
+        </div>
       ) : (
         !sel && <div className="canvas-hint">Click any node to see what it’s doing</div>
       )}
