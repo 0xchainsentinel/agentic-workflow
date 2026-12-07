@@ -1,8 +1,16 @@
+import { loadConfig } from './config';
+import { openDatabase } from './db/database';
+import { Store } from './db/store';
+import { Bus } from './lib/bus';
 import { buildApp } from './app';
+import type { AppContext } from './context';
 
-const port = Number(process.env.PORT ?? 4317);
-const host = process.env.HOST ?? '127.0.0.1';
+const config = loadConfig();
+const bus = new Bus();
+const store = new Store(openDatabase(config.dbPath), bus);
+store.cancelStaleRuns();
 
-const app = buildApp();
-await app.listen({ port, host });
-console.log(`Control Room server on http://${host}:${port}`);
+const ctx: AppContext = { config, store, bus, hooks: {} };
+const app = await buildApp(ctx, { serveWeb: true });
+await app.listen({ port: config.PORT, host: config.HOST });
+console.log(`Control Room on http://${config.HOST}:${config.PORT}  (data: ${config.dataDir})`);

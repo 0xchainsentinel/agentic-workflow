@@ -1,0 +1,298 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { startOfWeek, type ProjectDetail, type ProjectSummary, type Overview } from '@control-room/shared';
+import type { AppContext } from '../context';
+import { ensureTeam } from '../services/team';
+
+const providerChoice = z.object({
+  provider: z.enum(['claude', 'codex', 'mock']),
+  model: z.string().max(200).optional(),
+});
+
+const settingsPatch = z
+  .object({
+    maxConcurrency: z.number().int().min(1).max(20),
+    developerCount: z.number().int().min(1).max(20),
+    weeklyBudgetUsd: z.number().min(0).max(100000),
+    testCommand: z.string().max(500),
+    setupCommand: z.string().max(500),
+    mergeRules: z
+      .object({
+        autoMerge: z.boolean(),
+        askBeforeEveryMerge: z.boolean(),
+        holdOnBuildConfig: z.boolean(),
+        holdOnNewDependency: z.boolean(),
+        holdOnInterfaceChange: z.boolean(),
+        maxReviewRounds: z.number().int().min(1).max(10),
+        buildConfigPatterns: z.array(z.string().max(200)).max(100),
+      })
+      .partial(),
+    providers: z
+      .object({
+        planner: providerChoice,
+        developer: providerChoice,
+        qa: providerChoice,
+        reviewer: providerChoice,
+      })
+      .partial(),
+  })
+  .partial();
+
+const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+const createProjectBody = z.object({
+  name: z.string().trim().min(1).max(120),
+  brief: z.string().trim().min(1).max(50000),
+  repo: z.string().trim().regex(repoPattern, 'Use owner/name'),
+  baseBranch: z.string().trim().min(1).max(200).default('main'),
+  settings: settingsPatch.optional(),
+  generatePlan: z.boolean().default(true),
+});
+
+const updateProjectBody = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  brief: z.string().trim().min(1).max(50000).optional(),
+  repo: z.string().trim().regex(repoPattern, 'Use owner/name').optional(),
+  baseBranch: z.string().trim().min(1).max(200).optional(),
+  running: z.boolean().optional(),
+  settings: settingsPatch.optional(),
+});
+
+const createTaskBody = z.object({
+  title: z.string().trim().min(1).max(200),
+  body: z.string().max(20000).default(''),
+  acceptanceCriteria: z.array(z.string().max(500)).max(30).default([]),
+  milestoneId: z.string().nullable().default(null),
+});
+
+const answerBody = z.object({
+  optionIndex: z.number().int().min(0),
+  note: z.string().max(5000).default(''),
+});
+
+const settingsBody = z
+  .object({
+    telegramBotToken: z.string().max(200),
+    telegramChatId: z.string().max(100),
+    appUrl: z.string().max(500),
+  })
+  .partial();
+
+function notFound(reply: FastifyReply, what: string) {
+  return reply.code(404).send({ error: `${what} not found` });
+}
+
+export async function apiRoutes(app: FastifyInstance, ctx: AppContext) {
+  const { store, hooks } = ctx;
+
+  const summary = (id: string): ProjectSummary => ({
+    ...store.getProject(id)!,
+    stats: store.projectStats(id),
+  });
+
+  app.get('/api/health', async () => ({ ok: true }));
+
+  app.get('/api/overview', async (): Promise<Overview> => {
+    const projects = store.listProjects();
+    const stats = projects.map((p) => store.projectStats(p.id));
+    return {
+      decisionsOpen: stats.reduce((s, x) => s + x.decisionsOpen, 0),
+      agentsWorking: stats.reduce((s, x) => s + x.agentsWorking, 0),
+      spendThisWeekUsd: store.spendSince(startOfWeek().toISOString()),
+      budgetThisWeekUsd: projects
+        .filter((p) => p.running)
+        .reduce((s, p) => s + p.settings.weeklyBudgetUsd, 0),
+    };
+  });
+
+  /* ---------- projects ---------- */
+
+  app.get('/api/projects', async () => store.listProjects().map((p) => summary(p.id)));
+
+  app.post('/api/projects', async (req, reply) => {
+    const body = createProjectBody.parse(req.body);
+    const project = store.createProject(body);
+    ensureTeam(store, project);
+    if (body.generatePlan && hooks.generatePlan) {
+      store.updateProject(project.id, { status: 'planning' });
+      void hooks.generatePlan(project.id);
+    }
+    return reply.code(201).send(summary(project.id));
+  });
+
+  app.get<{ Params: { id: string } }>(
+    '/api/projects/:id',
+    async (req, reply): Promise<ProjectDetail | void> => {
+      const project = store.getProject(req.params.id);
+      if (!project) return notFound(reply, 'Project');
+      return {
+        project,
+        stats: store.projectStats(project.id),
+        agents: store.listAgents(project.id),
+        milestones: store.listMilestones(project.id),
+        tasks: store.listTasks(project.id),
+        decisions: store.listDecisions({ projectId: project.id }),
+        events: store.listEvents(project.id, 200),
+      };
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>('/api/projects/:id', async (req, reply) => {
+    const before = store.getProject(req.params.id);
+    if (!before) return notFound(reply, 'Project');
+    const body = updateProjectBody.parse(req.body);
+    const project = store.updateProject(before.id, body);
+    if (body.settings?.developerCount !== undefined) ensureTeam(store, project);
+    if (body.running !== undefined && body.running !== before.running) {
+      store.addEvent({
+        projectId: project.id,
+        type: body.running ? 'project.resumed' : 'project.paused',
+        message: body.running ? 'You resumed the agents' : 'You paused the agents',
+      });
+      if (body.running) hooks.onProjectResumed?.(project.id);
+    }
+    if (body.brief !== undefined && body.brief !== before.brief) {
+      store.addEvent({ projectId: project.id, type: 'project.brief', message: 'You edited the brief' });
+    }
+    return summary(project.id);
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/projects/:id', async (req, reply) => {
+    if (!store.getProject(req.params.id)) return notFound(reply, 'Project');
+    store.deleteProject(req.params.id);
+    return reply.code(204).send();
+  });
+
+  /* ---------- plan ---------- */
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/plan', async (req, reply) => {
+    const project = store.getProject(req.params.id);
+    if (!project) return notFound(reply, 'Project');
+    if (!hooks.generatePlan) return reply.code(501).send({ error: 'Planner not available' });
+    if (project.status === 'planning') return reply.code(409).send({ error: 'Already planning' });
+    if (project.status === 'active' || project.status === 'done') {
+      return reply.code(409).send({ error: 'The plan is already approved' });
+    }
+    store.updateProject(project.id, { status: 'planning' });
+    void hooks.generatePlan(project.id);
+    return reply.code(202).send(summary(project.id));
+  });
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/plan/approve', async (req, reply) => {
+    const project = store.getProject(req.params.id);
+    if (!project) return notFound(reply, 'Project');
+    if (project.status !== 'plan_review')
+      return reply.code(409).send({ error: 'No plan waiting for approval' });
+    if (!hooks.approvePlan) return reply.code(501).send({ error: 'Planner not available' });
+    await hooks.approvePlan(project.id);
+    return summary(project.id);
+  });
+
+  /* ---------- tasks ---------- */
+
+  app.get<{ Params: { id: string } }>('/api/projects/:id/tasks', async (req, reply) => {
+    if (!store.getProject(req.params.id)) return notFound(reply, 'Project');
+    return store.listTasks(req.params.id);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/projects/:id/tasks', async (req, reply) => {
+    const project = store.getProject(req.params.id);
+    if (!project) return notFound(reply, 'Project');
+    const body = createTaskBody.parse(req.body);
+    const active = project.status === 'active' || project.status === 'done';
+    const task = store.createTask({ projectId: project.id, ...body, status: active ? 'ready' : 'draft' });
+    store.addEvent({
+      projectId: project.id,
+      taskId: task.id,
+      type: 'task.created',
+      message: `You added a task: ${task.title}`,
+    });
+    if (active && hooks.createIssueForTask) await hooks.createIssueForTask(task.id);
+    if (project.status === 'done') store.updateProject(project.id, { status: 'active' });
+    return reply.code(201).send(store.getTask(task.id));
+  });
+
+  app.get<{ Params: { id: string } }>('/api/tasks/:id', async (req, reply) => {
+    const task = store.getTask(req.params.id);
+    return task ?? notFound(reply, 'Task');
+  });
+
+  /* ---------- decisions ---------- */
+
+  app.get<{ Querystring: { projectId?: string; status?: string } }>('/api/decisions', async (req) => {
+    const status = z.enum(['open', 'answered', 'cancelled']).optional().parse(req.query.status);
+    return store.listDecisions({ projectId: req.query.projectId, status });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/decisions/:id/answer', async (req, reply) => {
+    const decision = store.getDecision(req.params.id);
+    if (!decision) return notFound(reply, 'Decision');
+    if (decision.status !== 'open') return reply.code(409).send({ error: 'Decision already answered' });
+    const body = answerBody.parse(req.body);
+    if (body.optionIndex >= decision.options.length) return reply.code(400).send({ error: 'Unknown option' });
+    const answered = store.answerDecision(decision.id, body.optionIndex, body.note);
+    store.addEvent({
+      projectId: decision.projectId,
+      agentId: decision.agentId,
+      taskId: decision.taskId,
+      type: 'decision.answered',
+      message: `You decided: ${decision.options[body.optionIndex]!.label}`,
+    });
+    if (hooks.onDecisionAnswered) await hooks.onDecisionAnswered(answered.id);
+    return store.getDecision(answered.id);
+  });
+
+  /* ---------- events & runs ---------- */
+
+  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
+    '/api/projects/:id/events',
+    async (req) => {
+      const limit = Math.min(1000, Math.max(1, Number(req.query.limit ?? 200) || 200));
+      return store.listEvents(req.params.id, limit);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>('/api/projects/:id/runs', async (req) => store.listRuns(req.params.id));
+
+  /* ---------- settings ---------- */
+
+  const maskSettings = () => {
+    const s = store.getSettings();
+    return { ...s, telegramBotToken: s.telegramBotToken ? '••••' + s.telegramBotToken.slice(-4) : '' };
+  };
+
+  app.get('/api/settings', async () => ({
+    ...maskSettings(),
+    github: { mode: ctx.config.GITHUB_MODE, tokenConfigured: ctx.config.GITHUB_TOKEN !== '' },
+    providerOverride: ctx.config.AGENT_PROVIDER_OVERRIDE,
+  }));
+
+  app.put('/api/settings', async (req) => {
+    const body = settingsBody.parse(req.body);
+    // The masked token comes back unchanged from the form; don't overwrite the real one with it.
+    if (body.telegramBotToken?.startsWith('••••')) delete body.telegramBotToken;
+    store.putSettings(body);
+    return maskSettings();
+  });
+
+  /* ---------- live stream (SSE) ---------- */
+
+  app.get('/api/stream', (req, reply) => {
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    res.write('retry: 3000\n\n');
+    const unsubscribe = ctx.bus.subscribe((event) => {
+      res.write(`id: ${event.id}\ndata: ${JSON.stringify({ event })}\n\n`);
+    });
+    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    req.raw.on('close', () => {
+      clearInterval(ping);
+      unsubscribe();
+    });
+  });
+}
